@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+/*
+ * Tailwind v4 se configura en CSS (no hay tailwind.config.ts):
+ * - Tokens que cambian con claro/oscuro → variables en :root + @theme inline.
+ * - Tokens fijos de marca y feedback → @theme.
+ * Resultado: utilidades como bg-canvas, bg-surface, text-ink, bg-brand,
+ * text-yes, border-no, bg-skip/15, font-display, rounded-card, shadow-lip…
+ */
+
+:root {
+  --canvas: #f4f4f6;
+  --surface: #ffffff;
+  --ink: #17171c;
+  --ink-muted: #6e6e7c;
+  --line: rgb(23 23 28 / 0.08);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #121214;
+    --surface: #1e1e24;
+    --ink: #f4f4f6;
+    --ink-muted: #9b9ba9;
+    --line: rgb(255 255 255 / 0.08);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  /* Superficies (claro / oscuro) */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+
+  /* Tipografías: variables inyectadas por next/font en layout.tsx */
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  /* Marca: Violeta Eléctrico */
+  --color-brand: #6c5ce7;
+  --color-brand-hover: #5a4bd1;
+  --color-brand-soft: #a29bfe;
+
+  /* Feedback de swipe */
+  --color-yes: #10b981; /* Derecha · Sí · Positivo */
+  --color-no: #ef4444; /* Izquierda · No · Negativo */
+  --color-skip: #f59e0b; /* Arriba · Saltar · Neutral */
+
+  /* Tarjetas */
+  --radius-card: 28px;
+
+  /* "Labio" inferior estilo botón 3D (neo-brutalismo suave) */
+  --shadow-lip: 0 4px 0 0 rgb(0 0 0 / 0.08);
+  --shadow-lip-sm: 0 2px 0 0 rgb(0 0 0 / 0.08);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation; /* evita el zoom por doble tap en botones */
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    overscroll-behavior: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid color-mix(in oklab, var(--color-brand) 60%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+/* Fondo de escritorio: halo de color detrás del "teléfono" centrado. */
+@utility app-backdrop {
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(48rem 32rem at 12% -8%, color-mix(in oklab, var(--color-brand) 16%, transparent), transparent 65%),
+    radial-gradient(40rem 28rem at 105% 105%, color-mix(in oklab, var(--color-yes) 12%, transparent), transparent 60%),
+    radial-gradient(30rem 22rem at 100% 0%, color-mix(in oklab, var(--color-skip) 10%, transparent), transparent 60%);
+}
