@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ClipboardPaste,
+  Sparkles,
   Eye,
   LayoutTemplate,
   Lightbulb,
@@ -34,6 +35,7 @@ import {
   type Draft,
   type DraftItem,
 } from "@/components/builder/draft";
+import { AiSheet } from "@/components/builder/AiSheet";
 import { ImportSheet } from "@/components/builder/ImportSheet";
 import type { ImportResult } from "@/components/builder/importers";
 import { BASIC_TYPES, QuestionEditor } from "@/components/builder/QuestionEditor";
@@ -50,13 +52,21 @@ import { CATEGORIES, CATEGORY_EMOJI, type SurveyRecord, type SurveyStatus, type 
 
 const TARGETS = [50, 100, 200, 300, 500];
 
+type Sheet = "ai" | "import" | "template";
+
 /** Crear (o seguir editando un borrador de) una encuesta. Requiere cuenta. */
 export function BuilderScreen() {
   const { ready, user } = useRequireUser();
   const params = useSearchParams();
   const editId = params.get("editar") ?? undefined;
   // /panel/nueva?importar=1 o ?plantilla=1 abren directamente esa hoja.
-  const initialSheet = params.has("importar") ? "import" : params.has("plantilla") ? "template" : null;
+  const initialSheet: Sheet | null = params.has("ia")
+    ? "ai"
+    : params.has("importar")
+      ? "import"
+      : params.has("plantilla")
+        ? "template"
+        : null;
   const existing = useSurveyRecord(editId);
 
   if (!ready || !user || (editId && existing === undefined)) return <ScreenFallback />;
@@ -91,7 +101,7 @@ function BuilderForm({
 }: {
   user: User;
   existing: SurveyRecord | null;
-  initialSheet: "import" | "template" | null;
+  initialSheet: Sheet | null;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() =>
@@ -116,7 +126,7 @@ function BuilderForm({
         },
   );
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"import" | "template" | null>(initialSheet);
+  const [sheet, setSheet] = useState<Sheet | null>(initialSheet);
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ survey: SurveyRecord; phase: "running" | "done"; attempt: number } | null>(
     null,
@@ -150,7 +160,11 @@ function BuilderForm({
     setSheet(null);
   };
   const applyImport = (result: ImportResult) =>
-    bringIn(result.items, { title: result.title ?? undefined, description: result.description ?? undefined });
+    bringIn(result.items, {
+      title: result.title ?? undefined,
+      description: result.description ?? undefined,
+      category: result.category,
+    });
   const applyTemplate = (template: SurveyTemplate) =>
     bringIn(template.items, { title: template.title, description: template.description, category: template.category });
 
@@ -222,13 +236,17 @@ function BuilderForm({
         {!existing && isPristine(draft) && (
           <Card tone="highlight" padding="lg" className="flex flex-col gap-3">
             <div>
-              <p className="font-display text-base font-bold">¿Ya tienes tus preguntas?</p>
+              <p className="font-display text-base font-bold">No empieces desde cero</p>
               <p className="text-sm text-ink-muted">
-                Tráelas de Google Forms, Microsoft Forms, Word, PDF o Qualtrics, o parte de una plantilla.
+                Genera un borrador con tu IA favorita, trae preguntas de Google Forms, Word o Qualtrics, o usa una
+                plantilla.
               </p>
             </div>
+            <button type="button" onClick={() => setSheet("ai")} className={buttonClass("primary", "md", "w-full")}>
+              <Sparkles className="size-4" aria-hidden /> Generar con IA
+            </button>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setSheet("import")} className={buttonClass("primary", "md")}>
+              <button type="button" onClick={() => setSheet("import")} className={buttonClass("secondary", "md")}>
                 <ClipboardPaste className="size-4" aria-hidden /> Importar
               </button>
               <button type="button" onClick={() => setSheet("template")} className={buttonClass("secondary", "md")}>
@@ -374,6 +392,9 @@ function BuilderForm({
               </button>
             </div>
             <div className="mt-2 flex flex-wrap justify-center gap-1">
+              <button type="button" onClick={() => setSheet("ai")} className={buttonClass("link", "sm")}>
+                <Sparkles className="size-4" aria-hidden /> Generar con IA
+              </button>
               <button type="button" onClick={() => setSheet("import")} className={buttonClass("link", "sm")}>
                 <ClipboardPaste className="size-4" aria-hidden /> Importar de otro formulario
               </button>
@@ -453,6 +474,12 @@ function BuilderForm({
         </div>
       </div>
 
+      <AiSheet
+        open={sheet === "ai"}
+        onClose={() => setSheet(null)}
+        onImport={applyImport}
+        defaultObjective={draft.description}
+      />
       <ImportSheet open={sheet === "import"} onClose={() => setSheet(null)} onImport={applyImport} />
       <TemplateSheet open={sheet === "template"} onClose={() => setSheet(null)} onPick={applyTemplate} />
 

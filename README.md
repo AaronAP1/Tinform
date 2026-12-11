@@ -48,7 +48,7 @@ src/
 │   └── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
 ├── components/
 │   ├── screens/              # Una pantalla por ruta
-│   ├── builder/              # Creador: borrador, editores, importadores (texto / .qsf) y plantillas
+│   ├── builder/              # Creador: borrador, editores, importadores (texto / .qsf / IA) y plantillas
 │   ├── survey/               # Mazo swipeable: SwipeDeck, SurveyCard, DeckControls, ProgressBar,
 │   │                         # SurveyRunner (header + mazo) y SurveyIntro (portada + consentimiento)
 │   ├── summary/              # CompletionScreen (cierre con invitación)
@@ -60,6 +60,16 @@ src/
 │                             # scales (anclas Likert), swipe, insights…
 └── types/survey.ts
 ```
+
+## Generar con IA ("trae tu propia IA")
+
+Sin servidor ni API keys. Funciona con ChatGPT, Claude, Gemini, Copilot u otra IA:
+
+1. **Describe el estudio:** objetivo, población, cantidad de preguntas, tipos, escala preferida, ítems inversos y tono.
+2. **Copia el prompt:** `buildAiPrompt` (`builder/aiPrompt.ts`) incluye reglas de metodología (una idea por pregunta, opciones excluyentes, lenguaje neutro, ítems inversos marcados) y exige un **JSON** con un esquema simple (`si_no`, `acuerdo`, `opciones`, `escala`, `texto`).
+3. **Pega la respuesta de la IA:** `parseAiResponse` la interpreta aunque venga con texto alrededor, dentro de ```json, con comillas tipográficas, comas sobrantes o claves en inglés. Si no hay JSON, cae al lector de texto. Muestra la vista previa con avisos antes de agregar, y completa título, objetivo y categoría.
+
+Si el navegador no deja copiar automáticamente, el prompt queda seleccionado para copiarlo a mano. Entradas: botón **Generar con IA** en una encuesta nueva, el área de agregar y `/panel/nueva?ia=1`.
 
 ## Importar preguntas y plantillas
 
@@ -88,7 +98,7 @@ Las plantillas (`templates.ts`) son ejemplos editables, **no instrumentos valida
 | Integración | Qué hace falta |
 | --- | --- |
 | Google Forms | Proyecto en Google Cloud con OAuth (scope `forms.body.readonly`) y una ruta de servidor que llame a `forms.get`. El JSON de la API se mapea igual que el `.qsf`; las cuadrículas pasan a escalas. |
-| Generar con IA | Ruta de servidor con la API de Claude que, a partir del objetivo del estudio, devuelva un borrador en el formato de `Draft`. Necesita una API key en el servidor, nunca en el navegador. |
+| Generar con IA integrada | Hoy se usa la IA de cada persona (copiar y pegar). Para generar dentro de la app: una ruta de servidor con la API de Claude que reciba el mismo prompt y devuelva el mismo JSON. La API key va en el servidor, nunca en el navegador. |
 | Microsoft Forms | No tiene una API pública de lectura de formularios: se usa el texto pegado. |
 
 ## Escalas validadas (Likert)

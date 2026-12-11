@@ -190,7 +190,7 @@ function describe(item: DraftItem): { icon: typeof Hand; prompt: string; detail:
   return { icon: ICON[q.type], prompt: q.prompt, detail };
 }
 
-function ImportPreview({
+export function ImportPreview({
   result,
   onBack,
   onConfirm,

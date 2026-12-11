@@ -1,4 +1,5 @@
 import { ANCHOR_PRESETS } from "@/lib/scales";
+import { CATEGORIES, type SurveyCategory } from "@/types/survey";
 
 import { EMOJIS, type DraftItem } from "./draft";
 
@@ -12,6 +13,8 @@ import { EMOJIS, type DraftItem } from "./draft";
 export interface ImportResult {
   title: string | null;
   description: string | null;
+  /** Solo si la fuente la sugiere (p. ej., la IA). */
+  category?: SurveyCategory;
   items: DraftItem[];
   warnings: string[];
 }
@@ -380,6 +383,170 @@ export function parseQualtrics(text: string): ImportResult {
     description:
       typeof entry.SurveyDescription === "string" && entry.SurveyDescription ? entry.SurveyDescription : null,
     items: buildItems(raw, null, warnings),
+    warnings,
+  };
+}
+
+/* ───────────────────────── Respuesta de una IA (JSON) ───────────────────────── */
+
+const AGREE_LABELS = { yes: "ACUERDO", no: "DESACUERDO" };
+const keyOf = (key: string) => normalize(key).replace(/[\s/-]+/g, "_");
+
+/** Primer campo presente entre varios nombres posibles (español/inglés, con o sin tildes). */
+function field(obj: unknown, names: string[]): unknown {
+  if (!isDict(obj)) return undefined;
+  const wanted = new Set(names.map(keyOf));
+  const key = Object.keys(obj).find((k) => wanted.has(keyOf(k)));
+  return key === undefined ? undefined : obj[key];
+}
+const str = (value: unknown) =>
+  typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+const list = (value: unknown) => (Array.isArray(value) ? value : []);
+const truthy = (value: unknown) =>
+  value === true || value === 1 || ["true", "si", "sí", "yes", "1"].includes(str(value).toLowerCase());
+
+/** Saca el JSON aunque venga con texto alrededor, en un bloque ``` o con comas sobrantes. */
+function extractJson(text: string): unknown | null {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  const braces = start >= 0 && end > start ? text.slice(start, end + 1) : undefined;
+  for (const candidate of [fenced, braces]) {
+    if (!candidate) continue;
+    const repaired = candidate
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'")
+      .replace(/,\s*([}\]])/g, "$1");
+    for (const variant of [candidate, repaired]) {
+      try {
+        return JSON.parse(variant);
+      } catch {
+        // probamos la siguiente variante
+      }
+    }
+  }
+  return null;
+}
+
+function toCategory(value: unknown): SurveyCategory | undefined {
+  const wanted = normalize(str(value));
+  return CATEGORIES.find((c) => normalize(c) === wanted);
+}
+
+const firstEmoji = (value: unknown) => {
+  const text = str(value);
+  return /^\p{Extended_Pictographic}/u.test(text) ? [...text].slice(0, 2).join("") : "";
+};
+
+/**
+ * Convierte la respuesta de cualquier IA (pedida con `buildAiPrompt`) en preguntas.
+ * Si no trae JSON, se interpreta como texto pegado.
+ */
+export function parseAiResponse(text: string): ImportResult {
+  const data = extractJson(text);
+  if (data === null) {
+    const fallback = parseQuestionsText(text);
+    return {
+      ...fallback,
+      // El encabezado suele ser la frase de cortesía de la IA, no un título.
+      title: null,
+      description: null,
+      warnings: [
+        "La respuesta no vino en el formato pedido (JSON): la leímos como texto. Revísala con cuidado.",
+        ...fallback.warnings,
+      ],
+    };
+  }
+
+  const warnings: string[] = [];
+  const items: DraftItem[] = [];
+  let q = 0;
+  let s = 0;
+  const raw = Array.isArray(data) ? data : list(field(data, ["preguntas", "questions", "items", "tarjetas"]));
+
+  for (const entry of raw) {
+    const type = keyOf(str(field(entry, ["tipo", "type"])));
+    const prompt = str(field(entry, ["texto", "text", "pregunta", "question", "prompt", "enunciado"]));
+    const emoji = firstEmoji(field(entry, ["emoji"])) || EMOJIS[items.length % EMOJIS.length];
+    const options = list(field(entry, ["opciones", "options", "alternativas", "choices"]))
+      .map(str)
+      .filter(Boolean);
+
+    if (["escala", "likert", "scale", "escala_likert"].includes(type)) {
+      const anchors = list(field(entry, ["anclas", "anchors", "etiquetas", "labels", "escala", "scale"]))
+        .map(str)
+        .filter(Boolean);
+      const statements = list(field(entry, ["items", "ítems", "afirmaciones", "statements", "enunciados"]))
+        .map((it) => ({
+          prompt:
+            typeof it === "string" ? it.trim() : str(field(it, ["texto", "text", "afirmacion", "statement", "item"])),
+          reverse:
+            !!it &&
+            typeof it === "object" &&
+            truthy(field(it, ["inverso", "invertido", "reverse", "reversed", "inversa"])),
+        }))
+        .filter((it) => it.prompt);
+      if (statements.length === 0 && prompt) statements.push({ prompt, reverse: false });
+      if (statements.length === 0) {
+        warnings.push("Se omitió una escala sin ítems.");
+        continue;
+      }
+      if (anchors.length && anchors.length !== 5 && anchors.length !== 7) {
+        warnings.push(
+          `La escala «${short(str(field(entry, ["nombre", "name"])) || prompt)}» tiene ${anchors.length} puntos: revisa sus anclas.`,
+        );
+      }
+      items.push({
+        kind: "scale",
+        id: `s${++s}`,
+        name: str(field(entry, ["nombre", "name", "dimension", "dimensión", "titulo"])) || prompt || `Escala ${s}`,
+        anchors: anchors.length >= 2 ? anchors : [...ANCHOR_PRESETS[0].anchors],
+        items: statements.map((it) => ({ id: `q${++q}`, prompt: it.prompt, reverse: it.reverse, check: null })),
+      });
+      continue;
+    }
+
+    if (!prompt) {
+      warnings.push("Se omitió una pregunta sin texto.");
+      continue;
+    }
+    const base = { id: `q${++q}`, prompt, category: "", emoji };
+
+    if (["si_no", "sino", "si", "yes_no", "boolean", "binaria", "swipe"].includes(type)) {
+      items.push({ kind: "question", question: { ...base, type: "swipe" } });
+    } else if (["acuerdo", "acuerdo_desacuerdo", "agree", "agree_disagree"].includes(type)) {
+      items.push({ kind: "question", question: { ...base, type: "swipe", labels: AGREE_LABELS } });
+    } else if (
+      options.length >= 2 ||
+      ["opciones", "opcion_multiple", "multiple", "multiple_choice", "choice", "seleccion"].includes(type)
+    ) {
+      if (options.length < 2) {
+        warnings.push(`«${short(prompt)}» no traía opciones: quedó como respuesta corta.`);
+        items.push({ kind: "question", question: { ...base, type: "text", placeholder: "", maxLength: 60 } });
+        continue;
+      }
+      if (options.length > 6)
+        warnings.push(`«${short(prompt)}» tiene ${options.length} opciones: en el celular conviene dejar 6 o menos.`);
+      items.push({
+        kind: "question",
+        question: { ...base, type: "multiple", options: options.map((label, i) => ({ id: `o${i + 1}`, label })) },
+      });
+    } else {
+      if (type && !["texto", "text", "abierta", "open", "respuesta_corta", "short_text"].includes(type)) {
+        warnings.push(`«${short(prompt)}» tenía un tipo desconocido («${type}»): quedó como respuesta corta.`);
+      }
+      items.push({ kind: "question", question: { ...base, type: "text", placeholder: "", maxLength: 60 } });
+    }
+  }
+
+  const cards = items.reduce((sum, item) => sum + (item.kind === "scale" ? item.items.length : 1), 0);
+  if (cards > 25) warnings.push(`La IA generó ${cards} tarjetas: para el celular conviene recortar.`);
+
+  return {
+    title: str(field(data, ["titulo", "title", "nombre"])) || null,
+    description: str(field(data, ["objetivo", "objective", "descripcion", "description"])) || null,
+    category: toCategory(field(data, ["categoria", "category"])),
+    items,
     warnings,
   };
 }

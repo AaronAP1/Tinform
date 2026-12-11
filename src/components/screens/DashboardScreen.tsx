@@ -101,6 +101,9 @@ export function DashboardScreen() {
                 <Plus className="size-5" aria-hidden /> Crear mi primera encuesta
               </Link>
               <div className="flex flex-wrap justify-center gap-1">
+                <Link href="/panel/nueva?ia=1" className={buttonClass("link", "sm")}>
+                  Generar con IA
+                </Link>
                 <Link href="/panel/nueva?importar=1" className={buttonClass("link", "sm")}>
                   Importar de Google Forms u otro
                 </Link>
