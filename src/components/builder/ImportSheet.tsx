@@ -10,16 +10,19 @@ import {
   PenLine,
   SlidersHorizontal,
   Sparkles,
+  Wand2,
 } from "lucide-react";
 
 import { BottomSheet } from "@/components/app/BottomSheet";
 import { buttonClass, inputClass } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 
+import { SAMPLE_FORM_RESPONSE, buildFormExtractionPrompt, detectFormProvider } from "./aiPrompt";
+import { AiRoundTrip } from "./AiRoundTrip";
 import { cardCount, type DraftItem } from "./draft";
 import { SAMPLE_PASTE, parseQualtrics, parseQuestionsText, type ImportResult } from "./importers";
 
-type Source = "texto" | "qualtrics";
+type Source = "link" | "texto" | "qualtrics";
 
 /** Importar preguntas de un formulario existente, con vista previa antes de agregarlas. */
 export function ImportSheet({
@@ -45,7 +48,7 @@ export function ImportSheet({
 
 function ImportFlow({ onImport }: { onImport: (result: ImportResult) => void }) {
   const textId = useId();
-  const [source, setSource] = useState<Source>("texto");
+  const [source, setSource] = useState<Source>("link");
   const [text, setText] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,11 +78,12 @@ function ImportFlow({ onImport }: { onImport: (result: ImportResult) => void }) 
 
   return (
     <>
-      <div className="grid grid-cols-2 rounded-2xl bg-ink/5 p-1" role="tablist" aria-label="Origen">
+      <div className="grid grid-cols-3 rounded-2xl bg-ink/5 p-1" role="tablist" aria-label="Origen">
         {(
           [
+            ["link", "Link + IA"],
             ["texto", "Pegar texto"],
-            ["qualtrics", "Archivo Qualtrics"],
+            ["qualtrics", "Qualtrics"],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -101,7 +105,9 @@ function ImportFlow({ onImport }: { onImport: (result: ImportResult) => void }) 
         ))}
       </div>
 
-      {source === "texto" ? (
+      {source === "link" ? (
+        <LinkImport onParsed={accept} />
+      ) : source === "texto" ? (
         <>
           <ul className="flex flex-col gap-2 text-sm text-ink-muted">
             <li className="flex gap-2">
@@ -164,6 +170,99 @@ function ImportFlow({ onImport }: { onImport: (result: ImportResult) => void }) 
           {error}
         </p>
       )}
+    </>
+  );
+}
+
+/* ───────────────────────── Link + IA ───────────────────────── */
+
+const isHttpUrl = (value: string) => {
+  try {
+    return /^https?:$/.test(new URL(value.trim()).protocol);
+  } catch {
+    return false;
+  }
+};
+
+/** Link de Google Forms / Microsoft Forms → prompt para que la IA de la persona transcriba las preguntas. */
+function LinkImport({ onParsed }: { onParsed: (result: ImportResult) => void }) {
+  const urlId = useId();
+  const [url, setUrl] = useState("");
+  const [step, setStep] = useState<"link" | "roundtrip">("link");
+  const provider = detectFormProvider(url);
+  const valid = isHttpUrl(url);
+
+  if (step === "roundtrip") {
+    return (
+      <AiRoundTrip
+        prompt={buildFormExtractionPrompt(url)}
+        sample={SAMPLE_FORM_RESPONSE}
+        backLabel="Cambiar el link"
+        onBack={() => setStep("link")}
+        onParsed={onParsed}
+        hint={
+          <p className="text-xs text-ink-muted">
+            Usa una IA que pueda abrir enlaces (con búsqueda o navegación web activada). Si no puede, te pedirá capturas
+            de pantalla del formulario: mándaselas en el mismo chat y pega aquí su respuesta.
+          </p>
+        }
+      />
+    );
+  }
+
+  return (
+    <>
+      <p className="text-sm text-ink-muted">
+        Pega el link de tu formulario. Armamos un prompt para que tu IA lo abra y transcriba las preguntas{" "}
+        <strong className="text-ink">tal cual</strong>, sin cambiar la redacción.
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={urlId} className="text-sm font-semibold">
+          Link del formulario
+        </label>
+        <input
+          id={urlId}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://forms.gle/… o https://forms.office.com/…"
+          className={inputClass}
+        />
+        {url.trim() &&
+          (provider ? (
+            <p className="text-xs font-semibold text-yes">
+              ✓ Link de {provider === "google" ? "Google Forms" : "Microsoft Forms"}
+            </p>
+          ) : valid ? (
+            <p className="text-xs font-semibold text-skip">
+              No es de Google ni de Microsoft Forms: puede funcionar igual si tu IA logra abrirlo.
+            </p>
+          ) : (
+            <p className="text-xs font-semibold text-no">
+              Eso no parece un link. Cópialo desde «Enviar» en tu formulario.
+            </p>
+          ))}
+      </div>
+      <ul className="flex flex-col gap-2 rounded-2xl bg-canvas p-3 text-xs leading-relaxed text-ink-muted">
+        <li>
+          <strong className="text-ink">Google Forms:</strong> si el formulario pide iniciar sesión (correos verificados,
+          «Limitar a 1 respuesta» o solo tu organización), la IA no podrá verlo. Usa capturas de pantalla.
+        </li>
+        <li>
+          <strong className="text-ink">Microsoft Forms (Outlook / Office):</strong> compártelo con «Cualquier persona
+          puede responder». Algunas IA no logran leer su contenido: en ese caso, capturas o «Pegar texto».
+        </li>
+      </ul>
+      <button
+        type="button"
+        disabled={!valid}
+        onClick={() => setStep("roundtrip")}
+        className={buttonClass("primary", "lg", "w-full")}
+      >
+        <Wand2 className="size-5" aria-hidden /> Crear prompt
+      </button>
     </>
   );
 }

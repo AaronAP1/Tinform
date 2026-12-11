@@ -442,6 +442,11 @@ const firstEmoji = (value: unknown) => {
  * Convierte la respuesta de cualquier IA (pedida con `buildAiPrompt`) en preguntas.
  * Si no trae JSON, se interpreta como texto pegado.
  */
+/** La IA avisó que no pudo abrir el formulario (ver `buildFormExtractionPrompt`). */
+export function aiCouldNotOpen(text: string): boolean {
+  return /NO_PUDE_ABRIR/i.test(text) && extractJson(text) === null;
+}
+
 export function parseAiResponse(text: string): ImportResult {
   const data = extractJson(text);
   if (data === null) {
@@ -527,6 +532,13 @@ export function parseAiResponse(text: string): ImportResult {
       }
       if (options.length > 6)
         warnings.push(`«${short(prompt)}» tiene ${options.length} opciones: en el celular conviene dejar 6 o menos.`);
+      if (
+        truthy(
+          field(entry, ["seleccion_multiple", "multiple_seleccion", "varias", "casillas", "checkbox", "multiselect"]),
+        )
+      ) {
+        warnings.push(`«${short(prompt)}» era de selección múltiple: aquí se elige una sola opción.`);
+      }
       items.push({
         kind: "question",
         question: { ...base, type: "multiple", options: options.map((label, i) => ({ id: `o${i + 1}`, label })) },
@@ -541,6 +553,13 @@ export function parseAiResponse(text: string): ImportResult {
 
   const cards = items.reduce((sum, item) => sum + (item.kind === "scale" ? item.items.length : 1), 0);
   if (cards > 25) warnings.push(`La IA generó ${cards} tarjetas: para el celular conviene recortar.`);
+
+  // Preguntas que la IA no pudo convertir (fecha, archivo, ranking…).
+  const omitted = list(field(data, ["omitidas", "omitted", "skipped", "no_convertidas"]))
+    .map(str)
+    .filter(Boolean);
+  for (const name of omitted.slice(0, 6)) warnings.push(`No se trajo «${short(name, 60)}»: ese tipo no existe aquí.`);
+  if (omitted.length > 6) warnings.push(`…y ${omitted.length - 6} preguntas omitidas más.`);
 
   return {
     title: str(field(data, ["titulo", "title", "nombre"])) || null,

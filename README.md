@@ -89,6 +89,24 @@ Desde **Nueva encuesta**, con los botones **Importar** y **Plantillas**, o desde
   - Respeta el orden de los bloques y omite la papelera.
   - Avisa de los tipos no compatibles.
 
+### Traer un formulario existente con su link (Link + IA)
+
+Es la primera pestaña de **Importar**. Sirve para Google Forms (`docs.google.com/forms`, `forms.gle`) y Microsoft Forms (`forms.office.com`, `forms.cloud.microsoft`).
+
+`buildFormExtractionPrompt(url)` le pide a la IA de la persona:
+
+- **Revisar todo el formulario:** abrir el link y recorrer todas sus secciones.
+- **Transcribir literal:** preguntas y opciones **tal cual**, sin corregir ni resumir.
+- **Convertir tipos:**
+  - Opción múltiple y desplegable → opciones; casillas → opciones con `seleccion_multiple`.
+  - Escala lineal, calificación y NPS → escala.
+  - Cuadrículas y Likert → escala (filas = ítems, columnas = anclas).
+  - Respuesta corta y párrafo → texto.
+  - Fecha, archivo y clasificación → lista `omitidas`.
+- **Si no puede abrir el link:** responder `NO_PUDE_ABRIR` y pedir capturas o el texto, sin inventar nada. Los formularios que piden iniciar sesión no son visibles para ninguna IA.
+
+La respuesta se pega en la app y pasa por `parseAiResponse`, igual que en "Generar con IA". Los avisos de selección múltiple y de preguntas omitidas aparecen en la vista previa.
+
 Siempre hay una vista previa con avisos antes de agregar. Si el borrador está vacío, lo importado lo reemplaza; si no, se agrega al final.
 
 Las plantillas (`templates.ts`) son ejemplos editables, **no instrumentos validados**.
@@ -97,7 +115,7 @@ Las plantillas (`templates.ts`) son ejemplos editables, **no instrumentos valida
 
 | Integración | Qué hace falta |
 | --- | --- |
-| Google Forms | Proyecto en Google Cloud con OAuth (scope `forms.body.readonly`) y una ruta de servidor que llame a `forms.get`. El JSON de la API se mapea igual que el `.qsf`; las cuadrículas pasan a escalas. |
+| Google Forms (sin IA intermedia) | Proyecto en Google Cloud con OAuth (scope `forms.body.readonly`) y una ruta de servidor que llame a `forms.get`. El JSON de la API se mapea igual que el `.qsf`; las cuadrículas pasan a escalas. |
 | Generar con IA integrada | Hoy se usa la IA de cada persona (copiar y pegar). Para generar dentro de la app: una ruta de servidor con la API de Claude que reciba el mismo prompt y devuelva el mismo JSON. La API key va en el servidor, nunca en el navegador. |
 | Microsoft Forms | No tiene una API pública de lectura de formularios: se usa el texto pegado. |
 
