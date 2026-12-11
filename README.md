@@ -1,53 +1,65 @@
-# Tinform · encuestas que se deslizan
+# Tinform · encuestas académicas que se deslizan
 
-MVP frontend de encuestas interactivas estilo tarjetas swipeables, pensado para universitarios y Gen Z.
-Mobile-first estricto (`100dvh`, sin scroll en la encuesta); en escritorio se centra como un teléfono (`max-w-md`).
+Prototipo frontend de una plataforma de encuestas para tesis, cursos y proyectos.
+Las preguntas se responden como tarjetas swipeables. Es mobile-first: en escritorio se centra como un teléfono.
+
+## Dos roles
+
+| | Quien **crea** (cuenta obligatoria) | Quien **responde** (sin cuenta) |
+| --- | --- | --- |
+| Entra por | `/entrar` → registro con universidad, carrera, rol e intereses | Un link o QR `/e/[id]`, o `/explorar` |
+| Vista principal | `/panel`: sus encuestas, avance hacia la meta, compartir y resultados | Portada con objetivo, autor, tiempo estimado y consentimiento |
+| Acciones | `/panel/nueva`: crear, vista previa, guardar borrador o publicar | Responder deslizando, tocando opciones o escribiendo |
+| Después | `/panel/[id]`: resultados por pregunta y exportar CSV | Cierre: "Así respondió la comunidad", invitación a crear cuenta (con +10 puntos guardados), compartir y siguiente encuesta |
+
+**Puntos:** cada encuesta de otra persona que respondes con cuenta suma 10. Si respondes sin cuenta, los puntos se suman al registrarte o al iniciar sesión.
 
 ## Cómo correrlo
 
 ```bash
 npm install
 npm run dev     # http://localhost:3000
-npm run build   # build de producción
+npm run build
 npm run lint
 ```
 
+En `/entrar`, el botón **"Entrar con la cuenta demo"** abre un panel con datos de ejemplo.
+
+> **Sin backend todavía.** Cuentas, encuestas y respuestas se guardan en `localStorage` mediante `src/lib/store.ts`.
+> Las encuestas de ejemplo traen respuestas simuladas deterministas (`src/data/seedSurveys.ts`),
+> así los resultados tienen volumen. El CSV exporta solo las respuestas reales.
+> Para pasar a producción, reemplaza `actions` y los hooks de `store.ts` por llamadas a una API (con autenticación real);
+> las pantallas no cambian.
+
 ## Stack
 
-- **Next.js 16** (App Router, Turbopack) + **TypeScript** + **React 19**
-- **Tailwind CSS v4**: la configuración vive en `src/app/globals.css` (`@theme`), no hay `tailwind.config.ts`
-- **motion** (`motion/react`, el sucesor de framer-motion): drag, resortes, `AnimatePresence`
-- **lucide-react** (iconos), **canvas-confetti** (cierre), `navigator.vibrate(15)` (háptica)
-- Fuentes vía `next/font`: **Plus Jakarta Sans** (preguntas) y **DM Sans** (UI)
+Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS v4 (tokens en `globals.css`) ·
+`motion` · `lucide-react` · `canvas-confetti` · `qrcode`
 
 ## Estructura
 
 ```
 src/
-├── app/
-│   ├── globals.css          # Tokens de diseño (colores claro/oscuro, fuentes, radios, sombras)
-│   ├── layout.tsx           # Fuentes, metadata, viewport (safe areas, theme-color)
-│   ├── page.tsx             # Pantalla principal: header + mazo + controles → resumen
-│   └── icon.svg
+├── app/                      # Rutas: cada page.tsx envuelve su pantalla en <Suspense>
+│   ├── page.tsx              # /            Inicio público
+│   ├── entrar/               # /entrar      Registro e inicio de sesión
+│   ├── explorar/             # /explorar    Encuestas de otras personas
+│   ├── e/[id]/               # /e/:id       Responder (sin cuenta)
+│   └── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
 ├── components/
-│   ├── survey/
-│   │   ├── ProgressBar.tsx  # Barra segmentada estilo historias (color según respuesta)
-│   │   ├── SwipeDeck.tsx    # Mazo (70%) + controles (20%), teclado, AnimatePresence
-│   │   ├── SurveyCard.tsx   # Tarjeta: drag, rotación, sellos, swipe / opción múltiple / texto
-│   │   └── DeckControls.tsx # Botones ✕ · Saltar · ✓ que reaccionan al arrastre
-│   └── summary/
-│       └── WrappedSummary.tsx # Pantalla final "Wrapped" con confeti y compartir
-├── data/mockSurvey.ts       # 5 preguntas de ejemplo
-├── hooks/useSurvey.ts       # Estado: respuestas, deshacer, cronómetro (useReducer)
-├── lib/
-│   ├── swipe.ts             # Umbral (100px), detección de flick, resortes, destinos de salida
-│   ├── insights.ts          # Stats del resumen, dato curioso simulado, formato de tiempo
-│   ├── haptics.ts           # Wrapper seguro de navigator.vibrate
-│   └── cn.ts
-└── types/survey.ts          # Modelo tipado (unión discriminada por `type`)
+│   ├── screens/              # Una pantalla por ruta
+│   ├── survey/               # Mazo swipeable: SwipeDeck, SurveyCard, DeckControls, ProgressBar,
+│   │                         # SurveyRunner (header + mazo) y SurveyIntro (portada + consentimiento)
+│   ├── summary/              # CompletionScreen (cierre con invitación)
+│   ├── app/                  # PhoneFrame, BottomNav, ShareSheet (link, QR, WhatsApp)
+│   └── ui/primitives.tsx     # Botones, Card, Chip, Meter, Avatar…
+├── data/                     # Encuestas de ejemplo y cuenta demo
+├── hooks/                    # useSurvey (sesión de respuesta), useRequireUser (rutas protegidas)
+├── lib/                      # store (backend simulado), results (estadísticas y CSV), swipe, insights…
+└── types/survey.ts
 ```
 
-## Interacciones
+## Gestos
 
 | Acción | Gesto | Botón | Teclado |
 | --- | --- | --- | --- |
@@ -55,20 +67,3 @@ src/
 | No / Desacuerdo | arrastrar ← más de 100px | ✕ rojo | ← |
 | Saltar | arrastrar ↑ más de 100px | ⏭ ámbar | ↑ |
 | Deshacer | — | "Deshacer" | ⌘Z / Ctrl+Z |
-
-- Bajo el umbral, la tarjeta vuelve al centro con un resorte. Un flick rápido (más de 650 px/s) también cuenta.
-- La tarjeta rota según el eje X y muestra un sello cuya opacidad depende de la distancia de arrastre.
-- Los botones crecen y se rellenan mientras arrastras hacia ellos, y hay un tick háptico al cruzar el umbral.
-- Opción múltiple: la opción tocada se resalta y avanza sola a los 300 ms.
-- Deshacer: la tarjeta vuelve desde la dirección por la que salió.
-- Se respeta `prefers-reduced-motion` y `prefers-color-scheme`.
-
-## Agregar preguntas
-
-Edita `src/data/mockSurvey.ts`. Tipos soportados:
-
-```ts
-{ type: "swipe", labels?: { yes: "ACUERDO", no: "DESACUERDO" }, ... }
-{ type: "multiple", options: [{ id, label, emoji? }], ... }
-{ type: "text", placeholder?, maxLength?, ... }
-```

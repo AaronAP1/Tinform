@@ -8,7 +8,8 @@ import type { Survey } from "@/types/survey";
 export const mockSurvey: Survey = {
   id: "vida-u-2026",
   title: "Vida U 2026",
-  description: "5 preguntas rápidas sobre la vida universitaria. Sin respuestas incorrectas.",
+  description:
+    "Encuesta anual del Centro de Estudiantes para conocer cómo se vive la universidad y priorizar propuestas para el próximo semestre.",
   questions: [
     {
       id: "deadline-1159",

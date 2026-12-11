@@ -14,8 +14,7 @@ interface SurveyState {
 
 type SurveyEvent =
   | { type: "answer"; index: number; total: number; record: AnswerRecord; elapsedMs: number }
-  | { type: "undo" }
-  | { type: "reset" };
+  | { type: "undo" };
 
 const initialState: SurveyState = { history: [], lastAction: null, durationMs: null };
 
@@ -40,13 +39,12 @@ function surveyReducer(state: SurveyState, event: SurveyEvent): SurveyState {
         durationMs: null,
       };
     }
-    case "reset":
-      return initialState;
   }
 }
 
 /**
- * Estado de la encuesta: respuestas, deshacer y cronómetro.
+ * Estado de una sesión de respuesta: respuestas, deshacer y cronómetro.
+ * Para reiniciar, vuelve a montar el componente (cambia su `key`).
  * Es independiente de la UI: el mazo solo recibe `index` y `lastAction`.
  */
 export function useSurvey(survey: Survey) {
@@ -77,11 +75,6 @@ export function useSurvey(survey: Survey) {
 
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
 
-  const reset = useCallback(() => {
-    startedAt.current = Date.now();
-    dispatch({ type: "reset" });
-  }, []);
-
   return {
     questions: survey.questions,
     total,
@@ -94,6 +87,5 @@ export function useSurvey(survey: Survey) {
     canUndo: index > 0,
     answer,
     undo,
-    reset,
   };
 }

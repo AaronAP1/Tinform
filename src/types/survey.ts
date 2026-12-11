@@ -47,8 +47,58 @@ export type Question = SwipeQuestion | MultipleChoiceQuestion | ShortTextQuestio
 export interface Survey {
   id: string;
   title: string;
+  /** Objetivo del estudio: se muestra en la portada y en el consentimiento. */
   description?: string;
   questions: Question[];
+}
+
+export const CATEGORIES = ["Vida U", "Salud", "Tecnología", "Educación", "Sociedad"] as const;
+export type SurveyCategory = (typeof CATEGORIES)[number];
+
+export const CATEGORY_EMOJI: Record<SurveyCategory, string> = {
+  "Vida U": "🎓",
+  Salud: "💚",
+  Tecnología: "💻",
+  Educación: "📚",
+  Sociedad: "🏙️",
+};
+
+export type SurveyStatus = "draft" | "active" | "closed";
+
+/** Encuesta publicada en la plataforma: preguntas + metadatos de investigación. */
+export interface SurveyRecord extends Survey {
+  ownerId: string;
+  author: { name: string; affiliation: string };
+  category: SurveyCategory;
+  anonymous: boolean;
+  targetResponses: number;
+  status: SurveyStatus;
+  createdAt: number;
+}
+
+export type UserRole = "Estudiante" | "Docente" | "Investigador/a";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  university: string;
+  career: string;
+  role: UserRole;
+  interests: SurveyCategory[];
+  points: number;
+  createdAt: number;
+}
+
+/** Una respuesta completa enviada desde este navegador. */
+export interface ResponseRecord {
+  id: string;
+  surveyId: string;
+  /** null = respondió sin cuenta (se puede reclamar al registrarse). */
+  respondentId: string | null;
+  answers: AnswerRecord[];
+  durationMs: number;
+  submittedAt: number;
 }
 
 export type AnswerValue =

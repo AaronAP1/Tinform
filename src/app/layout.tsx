@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 
+import { PhoneFrame } from "@/components/app/PhoneFrame";
+
 import "./globals.css";
 
 /** Títulos y preguntas */
@@ -18,8 +20,8 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Tinform · Encuestas que se deslizan",
-  description: "Encuestas rápidas estilo tarjetas: desliza, toca y listo.",
+  title: { default: "Tinform · Encuestas que se deslizan", template: "%s · Tinform" },
+  description: "Encuestas académicas en tarjetas: se crean en minutos y se responden deslizando.",
   applicationName: "Tinform",
 };
 
@@ -37,7 +39,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" className={`${jakarta.variable} ${dmSans.variable} h-full antialiased`}>
       <body className="h-full overflow-clip bg-canvas font-sans text-ink sm:grid sm:place-items-center sm:app-backdrop">
-        {children}
+        <PhoneFrame>{children}</PhoneFrame>
       </body>
     </html>
   );
