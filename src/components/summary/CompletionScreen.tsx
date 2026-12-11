@@ -9,9 +9,10 @@ import { ArrowRight, BarChart3, Compass, Download, Share2, Sparkles, Star, Timer
 import { Avatar, Card, Meter, Sticker, buttonClass } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { formatDuration, summarizeAnswers } from "@/lib/insights";
+import { QUALITY_LABELS } from "@/lib/quality";
 import { POINTS_PER_RESPONSE } from "@/lib/store";
 import { estimateLabel, type CommunityInsight } from "@/lib/results";
-import { CATEGORY_EMOJI, type AnswerRecord, type SurveyRecord, type User } from "@/types/survey";
+import { CATEGORY_EMOJI, type AnswerRecord, type QualityFlag, type SurveyRecord, type User } from "@/types/survey";
 
 const CONFETTI_COLORS = ["#6C5CE7", "#A29BFE", "#10B981", "#F59E0B", "#EF4444"];
 
@@ -30,6 +31,8 @@ interface CompletionScreenProps {
   history: AnswerRecord[];
   durationMs: number;
   pointsEarned: number;
+  /** Motivos de calidad: si hay alguno, la respuesta no suma puntos. */
+  flags: QualityFlag[];
   user: User | null;
   isOwner: boolean;
   insight: CommunityInsight | null;
@@ -46,6 +49,7 @@ export function CompletionScreen({
   history,
   durationMs,
   pointsEarned,
+  flags,
   user,
   isOwner,
   insight,
@@ -119,9 +123,35 @@ export function CompletionScreen({
           </motion.section>
         )}
 
+        {/* Respuesta marcada por los controles de calidad */}
+        {flags.length > 0 && !isOwner && (
+          <motion.section variants={item}>
+            <Card padding="lg" tone="warm">
+              <p className="flex items-center gap-2 font-display text-lg font-bold">
+                <span aria-hidden>🐢</span> Esta vez no sumaste puntos
+              </p>
+              <p className="mt-1 text-sm text-ink-muted">
+                Tu respuesta se guardó, pero quedó marcada para revisión porque:
+              </p>
+              <ul className="mt-2 flex flex-col gap-1 text-sm font-medium">
+                {flags.map((flag) => (
+                  <li key={flag}>• {QUALITY_LABELS[flag].long}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-sm text-ink-muted">
+                Los puntos premian respuestas útiles para la investigación. ¡En la próxima, sin apuro! 🙂
+              </p>
+            </Card>
+          </motion.section>
+        )}
+
         {/* 3 · Invitación */}
         <motion.section variants={item}>
-          {user ? <MemberCard user={user} isOwner={isOwner} /> : <GuestInvite surveyId={survey.id} />}
+          {user ? (
+            <MemberCard user={user} isOwner={isOwner} />
+          ) : (
+            <GuestInvite surveyId={survey.id} pointsSaved={flags.length === 0} />
+          )}
         </motion.section>
 
         {/* 4 · Seguir respondiendo */}
@@ -164,7 +194,7 @@ export function CompletionScreen({
 }
 
 /** Invitación a registrarse para quien respondió sin cuenta. */
-function GuestInvite({ surveyId }: { surveyId: string }) {
+function GuestInvite({ surveyId, pointsSaved }: { surveyId: string; pointsSaved: boolean }) {
   const perks = [
     { icon: Sparkles, text: "Crea encuestas en 2 minutos" },
     { icon: Users, text: "Consigue respuestas respondiendo a otros" },
@@ -184,10 +214,12 @@ function GuestInvite({ surveyId }: { surveyId: string }) {
           </li>
         ))}
       </ul>
-      <p className="mt-4 flex items-center gap-2 rounded-2xl bg-skip/15 px-3 py-2 text-sm font-semibold">
-        <Star className="size-4 shrink-0 fill-skip text-skip" aria-hidden />
-        Te guardamos {POINTS_PER_RESPONSE} puntos por esta respuesta.
-      </p>
+      {pointsSaved && (
+        <p className="mt-4 flex items-center gap-2 rounded-2xl bg-skip/15 px-3 py-2 text-sm font-semibold">
+          <Star className="size-4 shrink-0 fill-skip text-skip" aria-hidden />
+          Te guardamos {POINTS_PER_RESPONSE} puntos por esta respuesta.
+        </p>
+      )}
       <Link
         href={`/entrar?modo=registro&desde=${encodeURIComponent(surveyId)}`}
         className={cn(buttonClass("primary", "lg"), "mt-4 w-full")}

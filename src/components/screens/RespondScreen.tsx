@@ -10,9 +10,10 @@ import { CompletionScreen } from "@/components/summary/CompletionScreen";
 import { SurveyIntro } from "@/components/survey/SurveyIntro";
 import { SurveyRunner } from "@/components/survey/SurveyRunner";
 import { ScreenFallback, buttonClass } from "@/components/ui/primitives";
+import { assessResponse } from "@/lib/quality";
 import { communityInsight, computeStats, countResponses, type CommunityInsight } from "@/lib/results";
 import { actions, useAppState, useSession, useSurveyRecord, useSurveys } from "@/lib/store";
-import type { AnswerRecord } from "@/types/survey";
+import type { AnswerRecord, QualityFlag } from "@/types/survey";
 
 type Phase =
   | { name: "intro" }
@@ -22,6 +23,7 @@ type Phase =
       history: AnswerRecord[];
       durationMs: number;
       pointsEarned: number;
+      flags: QualityFlag[];
       insight: CommunityInsight | null;
     };
 
@@ -73,13 +75,13 @@ function RespondFlow({ id }: { id: string }) {
   const handleFinish = ({ history, durationMs }: { history: AnswerRecord[]; durationMs: number }) => {
     // La vista previa del dueño de un borrador no guarda respuestas.
     const isPreview = isOwner && survey.status !== "active";
-    const { pointsEarned } = isPreview
-      ? { pointsEarned: 0 }
+    const { pointsEarned, flags } = isPreview
+      ? { pointsEarned: 0, flags: assessResponse(survey.questions, history) }
       : actions.submitResponse({ survey, answers: history, durationMs });
     // Incluye la respuesta recién enviada en "Así respondió la comunidad".
     const mine = { id: "mine", surveyId: survey.id, respondentId: null, answers: history, durationMs, submittedAt: 0 };
     const stats = computeStats(survey, isPreview ? responses : [...responses, mine]);
-    setPhase({ name: "done", history, durationMs, pointsEarned, insight: communityInsight(stats, history) });
+    setPhase({ name: "done", history, durationMs, pointsEarned, flags, insight: communityInsight(stats, history) });
   };
 
   return (
@@ -121,6 +123,7 @@ function RespondFlow({ id }: { id: string }) {
               history={phase.history}
               durationMs={phase.durationMs}
               pointsEarned={phase.pointsEarned}
+              flags={phase.flags}
               user={user}
               isOwner={isOwner}
               insight={phase.insight}

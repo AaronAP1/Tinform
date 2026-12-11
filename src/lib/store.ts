@@ -1,7 +1,8 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import { DEMO_USER, SEED_SURVEYS } from "@/data/seedSurveys";
-import type { AnswerRecord, ResponseRecord, SurveyRecord, User } from "@/types/survey";
+import { assessResponse, isValidResponse } from "@/lib/quality";
+import type { AnswerRecord, QualityFlag, ResponseRecord, SurveyRecord, User } from "@/types/survey";
 
 /**
  * "Backend" simulado del prototipo: cuentas, encuestas y respuestas viven en
@@ -143,11 +144,16 @@ export function useSurveyRecord(id: string | undefined): SurveyRecord | null | u
 
 export type SignUpInput = Pick<User, "name" | "email" | "university" | "career" | "role" | "interests">;
 
+/** Puntos que esperan a que alguien sin cuenta se registre (solo respuestas válidas). */
+export function claimablePoints(responses: ResponseRecord[]): number {
+  return responses.filter((r) => r.respondentId === null && isValidResponse(r)).length * POINTS_PER_RESPONSE;
+}
+
 /** Las respuestas hechas sin cuenta en este navegador pasan a la cuenta y suman puntos. */
 function claimGuestResponses(s: AppState, user: User): AppState {
   const guestResponses = s.responses.filter((response) => response.respondentId === null);
   if (guestResponses.length === 0) return s;
-  const claimedPoints = guestResponses.length * POINTS_PER_RESPONSE;
+  const claimedPoints = claimablePoints(s.responses);
   return {
     ...s,
     responses: s.responses.map((response) =>
@@ -167,7 +173,7 @@ export const actions = {
       return { ok: false, error: "Ya existe una cuenta con ese correo. Inicia sesión." };
     }
     const user: User = { ...input, email, id: newId(), points: 0, createdAt: Date.now() };
-    const claimedPoints = current.responses.filter((r) => r.respondentId === null).length * POINTS_PER_RESPONSE;
+    const claimedPoints = claimablePoints(current.responses);
     setState((s) =>
       claimGuestResponses({ ...s, accounts: [...s.accounts, user], sessionUserId: user.id, signedOut: false }, user),
     );
@@ -203,12 +209,17 @@ export const actions = {
     setState((s) => ({ ...s, surveys: [...s.surveys.filter((existing) => existing.id !== survey.id), survey] }));
   },
 
-  /** Guarda la respuesta y devuelve los puntos ganados (0 sin cuenta o si es tu propia encuesta). */
+  /**
+   * Guarda la respuesta con su evaluación de calidad. Solo las respuestas válidas
+   * suman puntos: así responder rápido "para farmear" no tiene premio.
+   */
   submitResponse(input: { survey: SurveyRecord; answers: AnswerRecord[]; durationMs: number }): {
     pointsEarned: number;
+    flags: QualityFlag[];
   } {
     const user = currentUser(getSnapshot());
-    const pointsEarned = user && input.survey.ownerId !== user.id ? POINTS_PER_RESPONSE : 0;
+    const flags = assessResponse(input.survey.questions, input.answers);
+    const pointsEarned = user && input.survey.ownerId !== user.id && flags.length === 0 ? POINTS_PER_RESPONSE : 0;
     const response: ResponseRecord = {
       id: newId(),
       surveyId: input.survey.id,
@@ -216,6 +227,7 @@ export const actions = {
       answers: input.answers,
       durationMs: input.durationMs,
       submittedAt: Date.now(),
+      flags,
     };
     setState((s) => ({
       ...s,
@@ -227,6 +239,6 @@ export const actions = {
             )
           : s.accounts,
     }));
-    return { pointsEarned };
+    return { pointsEarned, flags };
   },
 };

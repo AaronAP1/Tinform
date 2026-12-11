@@ -48,6 +48,7 @@ src/
 │   └── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
 ├── components/
 │   ├── screens/              # Una pantalla por ruta
+│   ├── builder/              # Creador: modelo del borrador, editor de preguntas y de escalas
 │   ├── survey/               # Mazo swipeable: SwipeDeck, SurveyCard, DeckControls, ProgressBar,
 │   │                         # SurveyRunner (header + mazo) y SurveyIntro (portada + consentimiento)
 │   ├── summary/              # CompletionScreen (cierre con invitación)
@@ -55,9 +56,36 @@ src/
 │   └── ui/primitives.tsx     # Botones, Card, Chip, Meter, Avatar…
 ├── data/                     # Encuestas de ejemplo y cuenta demo
 ├── hooks/                    # useSurvey (sesión de respuesta), useRequireUser (rutas protegidas)
-├── lib/                      # store (backend simulado), results (estadísticas y CSV), swipe, insights…
+├── lib/                      # store (backend simulado), results (estadísticas y CSV), quality (controles),
+│                             # scales (anclas Likert), swipe, insights…
 └── types/survey.ts
 ```
+
+## Escalas validadas (Likert)
+
+- En el creador, **Agregar → Escala** crea un bloque: nombre, anclas de 5 o 7 puntos (presets de acuerdo, frecuencia e intensidad, o etiquetas propias) e ítems.
+- **Cada ítem va en su propia tarjeta** con todas las anclas visibles, en lista vertical. Las matrices de escritorio funcionan mal en el teléfono.
+- Marca **Inverso** en los ítems que puntúan al revés. El puntaje de la escala los recodifica (N + 1 − valor).
+- **Si usas un instrumento validado,** copia ítems y etiquetas tal cual aparecen en la versión validada; los presets son genéricos.
+- Resultados: puntaje medio de la escala, distribución y media por ítem.
+- CSV: valores 1…N sin invertir, `[R]` en los ítems inversos y una columna con el puntaje medio de cada escala.
+
+## Calidad de datos (contra el "swipe rápido")
+
+`src/lib/quality.ts` aplica prácticas habituales de investigación por encuesta:
+
+| Control | Cómo funciona |
+| --- | --- |
+| Tiempo mínimo de lectura | Cada tarjeta acepta respuesta tras ~90 ms por palabra (entre 0,8 y 2,6 s). Una barra fina muestra el avance. Si se intenta antes, la tarjeta tiembla y aparece "Tómate un segundo para leer". Se puede desactivar por encuesta. |
+| Pregunta de control | Una tarjeta Sí/No ("desliza a la IZQUIERDA") o un ítem dentro de una escala ("marca «En desacuerdo»"). Fallarla o saltarla marca la respuesta. |
+| Línea recta | El mismo valor en ≥ 4 ítems de una escala que tiene ítems inversos. |
+| Velocidad | ≥ 40% de las tarjetas respondidas antes de su tiempo de lectura (solo puede ocurrir si se desactiva el tiempo mínimo). |
+| Omisiones | Más de la mitad de las preguntas saltadas. |
+
+- **Puntos solo para respuestas válidas:** apurarse no tiene premio.
+- **Resultados:** muestran el % de respuestas válidas y los motivos, con un interruptor para excluir las marcadas.
+- **CSV:** incluye todas las respuestas, con las columnas `calidad` y `motivos`.
+- **Tiempo por tarjeta:** se registra en cada respuesta (`timeMs`).
 
 ## Gestos
 

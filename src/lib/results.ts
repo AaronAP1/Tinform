@@ -1,8 +1,12 @@
 import { SEED_BASELINES } from "@/data/seedSurveys";
+import { QUALITY_LABELS, isValidResponse, scoreLikert } from "@/lib/quality";
 import {
   DEFAULT_SWIPE_LABELS,
   type AnswerRecord,
   type ChoiceOption,
+  type LikertQuestion,
+  type LikertScale,
+  type QualityFlag,
   type Question,
   type ResponseRecord,
   type SurveyRecord,
@@ -10,35 +14,71 @@ import {
 
 /* ───────────────────────── Estadísticas por pregunta ───────────────────────── */
 
+export type LikertStats = {
+  type: "likert";
+  question: LikertQuestion;
+  /** Respuestas por punto: counts[0] = punto 1. */
+  counts: number[];
+  /** Media del ítem en bruto (sin invertir). */
+  mean: number | null;
+  skipped: number;
+  /** Solo ítems de control: % que marcó lo pedido. */
+  checkPassRate: number | null;
+};
+
 export type QuestionStats =
   | { type: "swipe"; question: Question; labels: { yes: string; no: string }; yes: number; no: number; skipped: number }
   | { type: "multiple"; question: Question; options: Array<ChoiceOption & { count: number }>; skipped: number }
-  | { type: "text"; question: Question; words: Array<{ word: string; count: number }>; skipped: number };
+  | { type: "text"; question: Question; words: Array<{ word: string; count: number }>; skipped: number }
+  | LikertStats;
+
+export interface QualitySummary {
+  /** Todas las respuestas recogidas (ejemplo + reales). */
+  collected: number;
+  valid: number;
+  byFlag: Record<QualityFlag, number>;
+  /** Cuántas de las recogidas son reales de este navegador. */
+  real: number;
+}
 
 export interface SurveyStats {
+  /** Respuestas incluidas en el análisis (sin las marcadas, si se excluyen). */
   responses: number;
   /** Respuestas reales guardadas en este navegador (exportables). */
   realResponses: number;
   avgSeconds: number;
   questions: QuestionStats[];
+  quality: QualitySummary;
 }
+
+const FLAGS: QualityFlag[] = ["attention", "straightlining", "speeding", "skipping"];
 
 /**
  * Combina la línea base simulada (encuestas de ejemplo) con las respuestas
  * reales de este navegador. La base es determinista: mismos números en
  * servidor y cliente.
  */
-export function computeStats(survey: SurveyRecord, allResponses: ResponseRecord[]): SurveyStats {
+export function computeStats(
+  survey: SurveyRecord,
+  allResponses: ResponseRecord[],
+  { excludeFlagged = true }: { excludeFlagged?: boolean } = {},
+): SurveyStats {
   const baseline = SEED_BASELINES[survey.id];
-  const real = allResponses.filter((response) => response.surveyId === survey.id);
-  const base = baseline?.responses ?? 0;
+  const realAll = allResponses.filter((response) => response.surveyId === survey.id);
+  const real = excludeFlagged ? realAll.filter(isValidResponse) : realAll;
+
+  const baseCollected = baseline?.responses ?? 0;
+  const baseFlags = baselineFlags(survey, baseCollected);
+  const baseFlagged = FLAGS.reduce((sum, flag) => sum + baseFlags[flag], 0);
+  const base = excludeFlagged ? baseCollected - baseFlagged : baseCollected;
 
   const questions = survey.questions.map((question): QuestionStats => {
     const answers = real.map((response) => response.answers.find((a) => a.questionId === question.id)?.answer);
     const realSkipped = answers.filter((a) => !a || a.kind === "skipped").length;
+    const seed = `${survey.id}:${question.id}`;
 
     if (question.type === "swipe") {
-      const [yes, no, skipped] = distribute(`${survey.id}:${question.id}`, [1, 1, 0.08], base, true);
+      const [yes, no, skipped] = distribute(seed, [1, 1, 0.08], base, true);
       return {
         type: "swipe",
         question,
@@ -50,8 +90,7 @@ export function computeStats(survey: SurveyRecord, allResponses: ResponseRecord[
     }
 
     if (question.type === "multiple") {
-      const weights = [...question.options.map(() => 1), 0.06];
-      const counts = distribute(`${survey.id}:${question.id}`, weights, base);
+      const counts = distribute(seed, [...question.options.map(() => 1), 0.06], base);
       return {
         type: "multiple",
         question,
@@ -63,13 +102,36 @@ export function computeStats(survey: SurveyRecord, allResponses: ResponseRecord[
       };
     }
 
+    if (question.type === "likert") {
+      const points = question.scale.anchors.length;
+      const expected = question.check ? Number(question.check.expected) : null;
+      const middle = (points + 1) / 2;
+      const weights = Array.from({ length: points }, (_, i) =>
+        expected ? (i + 1 === expected ? 14 : 0.3) : 1.2 - Math.abs(i + 1 - middle) / points,
+      );
+      const seeded = distribute(seed, [...weights, 0.04], base);
+      const counts = Array.from(
+        { length: points },
+        (_, i) => seeded[i] + answers.filter((a) => a?.kind === "scale" && a.value === i + 1).length,
+      );
+      const answered = counts.reduce((sum, c) => sum + c, 0);
+      return {
+        type: "likert",
+        question,
+        counts,
+        mean: answered ? counts.reduce((sum, c, i) => sum + c * (i + 1), 0) / answered : null,
+        skipped: seeded[points] + realSkipped,
+        checkPassRate: expected && answered ? counts[expected - 1] / answered : null,
+      };
+    }
+
     const seedWords = baseline?.words?.[question.id] ?? [];
     const wordCounts = new Map<string, number>();
-    const answered = Math.round(base * 0.82);
+    const answeredText = Math.round(base * 0.82);
     distribute(
-      `${survey.id}:${question.id}`,
+      seed,
       seedWords.map(() => 1),
-      answered,
+      answeredText,
     ).forEach((count, i) => wordCounts.set(seedWords[i], count));
     for (const a of answers) {
       if (a?.kind !== "text") continue;
@@ -80,7 +142,7 @@ export function computeStats(survey: SurveyRecord, allResponses: ResponseRecord[
       type: "text",
       question,
       words: [...wordCounts.entries()].map(([word, count]) => ({ word, count })).sort((a, b) => b.count - a.count),
-      skipped: base - answered + realSkipped,
+      skipped: base - answeredText + realSkipped,
     };
   });
 
@@ -88,12 +150,69 @@ export function computeStats(survey: SurveyRecord, allResponses: ResponseRecord[
   const responses = base + real.length;
   const avgSeconds = responses === 0 ? 0 : Math.round(((baseline?.avgSeconds ?? 0) * base + realSeconds) / responses);
 
-  return { responses, realResponses: real.length, avgSeconds, questions };
+  const byFlag = { ...baseFlags };
+  for (const response of realAll) for (const flag of response.flags ?? []) byFlag[flag] += 1;
+
+  return {
+    responses,
+    realResponses: realAll.length,
+    avgSeconds,
+    questions,
+    quality: {
+      collected: baseCollected + realAll.length,
+      valid: baseCollected - baseFlagged + realAll.filter(isValidResponse).length,
+      byFlag,
+      real: realAll.length,
+    },
+  };
 }
 
-/** Responses de la línea base + reales: lo que ve Explorar y el panel. */
+/** Respuestas de la línea base + reales: lo que ve Explorar y el panel. */
 export function countResponses(survey: SurveyRecord, allResponses: ResponseRecord[]): number {
   return (SEED_BASELINES[survey.id]?.responses ?? 0) + allResponses.filter((r) => r.surveyId === survey.id).length;
+}
+
+/** Respuestas de ejemplo marcadas (proporciones típicas, deterministas). */
+function baselineFlags(survey: SurveyRecord, total: number): Record<QualityFlag, number> {
+  const hasCheck = survey.questions.some((q) => q.check);
+  const hasReverse = survey.questions.some((q) => q.type === "likert" && q.reverse);
+  return {
+    attention: hasCheck ? Math.round(total * 0.04) : 0,
+    straightlining: hasReverse ? Math.round(total * 0.02) : 0,
+    speeding: Math.round(total * 0.01),
+    skipping: Math.round(total * 0.01),
+  };
+}
+
+/* ───────────────────────── Escalas ───────────────────────── */
+
+export type StatsSegment =
+  | { kind: "single"; stats: Exclude<QuestionStats, LikertStats> }
+  | { kind: "scale"; scale: LikertScale; items: LikertStats[]; score: number | null };
+
+/**
+ * Agrupa los ítems Likert consecutivos de una misma escala y calcula su puntaje:
+ * media de los ítems (los inversos recodificados), sin contar los de control.
+ */
+export function segmentStats(questions: QuestionStats[]): StatsSegment[] {
+  const segments: StatsSegment[] = [];
+  for (const stats of questions) {
+    if (stats.type !== "likert") {
+      segments.push({ kind: "single", stats });
+      continue;
+    }
+    const last = segments.at(-1);
+    if (last?.kind === "scale" && last.scale.id === stats.question.scale.id) last.items.push(stats);
+    else segments.push({ kind: "scale", scale: stats.question.scale, items: [stats], score: null });
+  }
+  for (const segment of segments) {
+    if (segment.kind !== "scale") continue;
+    const scored = segment.items.filter((item) => !item.question.check && item.mean !== null);
+    segment.score = scored.length
+      ? scored.reduce((sum, item) => sum + scoreLikert(item.question, item.mean!), 0) / scored.length
+      : null;
+  }
+  return segments;
 }
 
 /* ───────────────────────── "Así respondió la comunidad" ───────────────────────── */
@@ -108,6 +227,7 @@ export interface CommunityInsight {
 /** % de personas que respondió lo mismo que tú en la primera pregunta cerrada que contestaste. */
 export function communityInsight(stats: SurveyStats, answers: AnswerRecord[]): CommunityInsight | null {
   for (const q of stats.questions) {
+    if (q.question.check) continue;
     const mine = answers.find((a) => a.questionId === q.question.id)?.answer;
     if (!mine) continue;
     if (q.type === "swipe" && mine.kind === "swipe") {
@@ -137,22 +257,54 @@ export function communityInsight(stats: SurveyStats, answers: AnswerRecord[]): C
 
 /* ───────────────────────── Exportar ───────────────────────── */
 
+/**
+ * Una fila por respuesta. Likert en números (1…N, sin invertir) y una columna de
+ * puntaje por escala ya con los ítems inversos recodificados. Se exportan también
+ * las respuestas marcadas, con su motivo, para que decidas en tu análisis.
+ */
 export function responsesToCsv(survey: SurveyRecord, allResponses: ResponseRecord[]): string {
   const rows = allResponses.filter((r) => r.surveyId === survey.id);
-  const header = ["respuesta_id", "fecha", "duracion_s", ...survey.questions.map((q) => q.prompt)];
-  const body = rows.map((response) => [
-    response.id,
-    new Date(response.submittedAt).toISOString(),
-    String(Math.round(response.durationMs / 1000)),
-    ...survey.questions.map((question) => {
-      const answer = response.answers.find((a) => a.questionId === question.id)?.answer;
-      if (!answer || answer.kind === "skipped") return "";
-      if (answer.kind === "swipe") return answer.value ? "Sí" : "No";
-      if (answer.kind === "text") return answer.value;
-      const option = question.type === "multiple" ? question.options.find((o) => o.id === answer.optionId) : undefined;
-      return option?.label ?? answer.optionId;
-    }),
-  ]);
+  const scales = [
+    ...new Map(survey.questions.flatMap((q) => (q.type === "likert" ? [[q.scale.id, q.scale] as const] : []))).values(),
+  ];
+  const header = [
+    "respuesta_id",
+    "fecha",
+    "duracion_s",
+    "calidad",
+    "motivos",
+    ...survey.questions.map(
+      (q) => `${q.prompt}${q.type === "likert" && q.reverse ? " [R]" : ""}${q.check ? " [control]" : ""}`,
+    ),
+    ...scales.map((scale) => `${scale.name} (puntaje medio)`),
+  ];
+  const body = rows.map((response) => {
+    const find = (id: string) => response.answers.find((a) => a.questionId === id)?.answer;
+    return [
+      response.id,
+      new Date(response.submittedAt).toISOString(),
+      String(Math.round(response.durationMs / 1000)),
+      isValidResponse(response) ? "válida" : "marcada",
+      (response.flags ?? []).map((flag) => QUALITY_LABELS[flag].short).join("; "),
+      ...survey.questions.map((question) => {
+        const answer = find(question.id);
+        if (!answer || answer.kind === "skipped") return "";
+        if (answer.kind === "swipe") return answer.value ? "Sí" : "No";
+        if (answer.kind === "text") return answer.value;
+        if (answer.kind === "scale") return String(answer.value);
+        const option =
+          question.type === "multiple" ? question.options.find((o) => o.id === answer.optionId) : undefined;
+        return option?.label ?? answer.optionId;
+      }),
+      ...scales.map((scale) => {
+        const scores = survey.questions.flatMap((q) => {
+          const answer = q.type === "likert" && q.scale.id === scale.id && !q.check ? find(q.id) : undefined;
+          return q.type === "likert" && answer?.kind === "scale" ? [scoreLikert(q, answer.value)] : [];
+        });
+        return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : "";
+      }),
+    ];
+  });
   return [header, ...body].map((row) => row.map(csvCell).join(",")).join("\n");
 }
 
@@ -162,7 +314,7 @@ function csvCell(value: string): string {
 
 /* ───────────────────────── Tiempo estimado ───────────────────────── */
 
-const SECONDS_PER_TYPE: Record<Question["type"], number> = { swipe: 5, multiple: 8, text: 15 };
+const SECONDS_PER_TYPE: Record<Question["type"], number> = { swipe: 5, multiple: 8, text: 15, likert: 5 };
 
 export function estimateLabel(questions: Question[]): string {
   const seconds = questions.reduce((sum, q) => sum + SECONDS_PER_TYPE[q.type], 0);

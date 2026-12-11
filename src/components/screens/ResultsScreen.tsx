@@ -3,17 +3,27 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, Download, Eye, Share2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, Share2, ShieldCheck, SlidersHorizontal } from "lucide-react";
 
 import { BottomNav } from "@/components/app/BottomNav";
+import { Switch } from "@/components/builder/controls";
 import { ShareSheet } from "@/components/app/ShareSheet";
 import { Card, Chip, Meter, ScreenFallback, StatusChip, buttonClass } from "@/components/ui/primitives";
 import { useRequireUser } from "@/hooks/useRequireUser";
 import { cn } from "@/lib/cn";
 import { formatSeconds } from "@/lib/insights";
-import { computeStats, responsesToCsv, type QuestionStats } from "@/lib/results";
+import { QUALITY_LABELS } from "@/lib/quality";
+import {
+  computeStats,
+  responsesToCsv,
+  segmentStats,
+  type LikertStats,
+  type QuestionStats,
+  type StatsSegment,
+} from "@/lib/results";
+import { formatScore } from "@/lib/scales";
 import { useAppState, useSurveyRecord } from "@/lib/store";
-import { CATEGORY_EMOJI } from "@/types/survey";
+import { CATEGORY_EMOJI, type QualityFlag } from "@/types/survey";
 
 /** Resultados en vivo de una encuesta (solo para quien la creó). */
 export function ResultsScreen() {
@@ -23,7 +33,11 @@ export function ResultsScreen() {
   const survey = useSurveyRecord(id);
   const { responses } = useAppState();
   const [shareOpen, setShareOpen] = useState(justPublished);
-  const stats = useMemo(() => (survey ? computeStats(survey, responses) : null), [survey, responses]);
+  const [excludeFlagged, setExcludeFlagged] = useState(true);
+  const stats = useMemo(
+    () => (survey ? computeStats(survey, responses, { excludeFlagged }) : null),
+    [survey, responses, excludeFlagged],
+  );
 
   if (!ready || !user || survey === undefined) return <ScreenFallback />;
   if (!survey || survey.ownerId !== user.id || !stats) {
@@ -44,6 +58,16 @@ export function ResultsScreen() {
   const totalAnswers = stats.questions.length * stats.responses;
   const totalSkipped = stats.questions.reduce((sum, q) => sum + q.skipped, 0);
   const skipRate = totalAnswers ? Math.round((totalSkipped / totalAnswers) * 100) : 0;
+  const { quality } = stats;
+  const validRate = quality.collected ? Math.round((quality.valid / quality.collected) * 100) : 100;
+  const flagged = (Object.entries(quality.byFlag) as Array<[QualityFlag, number]>).filter(([, count]) => count > 0);
+  const segments = segmentStats(stats.questions);
+  // Número de la primera tarjeta de cada segmento (una escala ocupa varias).
+  const firstNumbers: number[] = [];
+  segments.forEach((segment, i) => {
+    const previous = segments[i - 1];
+    firstNumbers.push(i === 0 ? 1 : firstNumbers[i - 1] + (previous.kind === "scale" ? previous.items.length : 1));
+  });
 
   const exportCsv = () => {
     const csv = responsesToCsv(survey, responses);
@@ -103,6 +127,44 @@ export function ResultsScreen() {
           </dl>
         </Card>
 
+        {quality.collected > 0 && (
+          <Card padding="lg" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="flex items-center gap-2 font-semibold">
+                <ShieldCheck className="size-5 text-yes" aria-hidden /> Calidad de datos
+              </p>
+              <span className="rounded-full bg-yes/15 px-2.5 py-0.5 text-sm font-bold text-yes">
+                {validRate}% válidas
+              </span>
+            </div>
+            <p className="text-sm text-ink-muted">
+              {quality.valid} válidas de {quality.collected} recogidas
+              {flagged.length > 0 ? ". Marcadas por:" : "."}
+            </p>
+            {flagged.length > 0 && (
+              <ul className="flex flex-col gap-1.5">
+                {flagged.map(([flag, count]) => (
+                  <li key={flag} className="flex items-center justify-between gap-3 text-sm">
+                    <span>{QUALITY_LABELS[flag].short}</span>
+                    <span className="font-semibold tabular-nums">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Switch
+              checked={excludeFlagged}
+              onChange={setExcludeFlagged}
+              title="Excluir respuestas marcadas"
+              description="Los gráficos, promedios y la meta usan solo respuestas válidas."
+            />
+            {!survey.questions.some((q) => q.check) && (
+              <p className="text-xs text-ink-muted">
+                Tip: en tu próxima encuesta agrega una pregunta de control para detectar a quien responde sin leer.
+              </p>
+            )}
+          </Card>
+        )}
+
         {stats.responses === 0 ? (
           <Card padding="xl" className="flex flex-col items-center gap-2 text-center">
             <p className="text-4xl" aria-hidden>
@@ -113,9 +175,13 @@ export function ResultsScreen() {
           </Card>
         ) : (
           <section className="flex flex-col gap-3" aria-label="Resultados por pregunta">
-            {stats.questions.map((q, i) => (
-              <QuestionResult key={q.question.id} stats={q} index={i} />
-            ))}
+            {segments.map((segment, i) =>
+              segment.kind === "scale" ? (
+                <ScaleResult key={segment.scale.id} segment={segment} firstNumber={firstNumbers[i]} />
+              ) : (
+                <QuestionResult key={segment.stats.question.id} stats={segment.stats} number={firstNumbers[i]} />
+              ),
+            )}
           </section>
         )}
 
@@ -145,12 +211,12 @@ export function ResultsScreen() {
   );
 }
 
-function QuestionResult({ stats, index }: { stats: QuestionStats; index: number }) {
+function QuestionResult({ stats, number }: { stats: Exclude<QuestionStats, LikertStats>; number: number }) {
   return (
     <Card padding="lg" className="flex flex-col gap-3">
       <div className="flex items-start gap-3">
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-xs font-bold text-brand">
-          P{index + 1}
+          P{number}
         </span>
         <h2 className="font-display font-bold leading-snug">{stats.question.prompt}</h2>
       </div>
@@ -159,7 +225,11 @@ function QuestionResult({ stats, index }: { stats: QuestionStats; index: number 
       {stats.type === "multiple" && <ChoiceResult stats={stats} />}
       {stats.type === "text" && <TextResult stats={stats} />}
 
-      {stats.skipped > 0 && <p className="text-xs text-ink-muted">{stats.skipped} personas la saltaron.</p>}
+      {stats.skipped > 0 && (
+        <p className="text-xs text-ink-muted">
+          {stats.skipped} {stats.skipped === 1 ? "persona la saltó" : "personas la saltaron"}.
+        </p>
+      )}
     </Card>
   );
 }
@@ -242,5 +312,118 @@ function TextResult({ stats }: { stats: Extract<QuestionStats, { type: "text" }>
         ))}
       </ul>
     </div>
+  );
+}
+
+/* ───────────────────────── Escalas Likert ───────────────────────── */
+
+/** Tono de marca creciente por punto de la escala (1 = claro, N = intenso). */
+function pointColor(point: number, points: number): string {
+  const strength = Math.round(15 + ((point - 1) / Math.max(1, points - 1)) * 85);
+  return `color-mix(in oklab, var(--color-brand) ${strength}%, transparent)`;
+}
+
+function ScaleResult({
+  segment,
+  firstNumber,
+}: {
+  segment: Extract<StatsSegment, { kind: "scale" }>;
+  firstNumber: number;
+}) {
+  const points = segment.scale.anchors.length;
+  const score = segment.score;
+  return (
+    <Card padding="lg" tone="highlight" className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-xs font-bold text-brand">
+            <SlidersHorizontal className="size-3.5" aria-hidden /> Escala · P{firstNumber}–P
+            {firstNumber + segment.items.length - 1}
+          </p>
+          <h2 className="font-display text-lg font-bold leading-snug">{segment.scale.name}</h2>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="font-display text-3xl font-extrabold tabular-nums">
+            {score !== null ? formatScore(score) : "—"}
+          </p>
+          <p className="text-xs text-ink-muted">promedio (1 a {points})</p>
+        </div>
+      </div>
+      {score !== null && (
+        <div className="h-2.5 overflow-hidden rounded-full bg-ink/10">
+          <div className="h-full rounded-full bg-brand" style={{ width: `${((score - 1) / (points - 1)) * 100}%` }} />
+        </div>
+      )}
+      <p className="-mt-2 text-xs text-ink-muted">Ítems inversos ya recodificados · el ítem de control no suma.</p>
+
+      <ul className="flex flex-col gap-4">
+        {segment.items.map((item, i) => (
+          <LikertItemResult key={item.question.id} stats={item} number={firstNumber + i} />
+        ))}
+      </ul>
+
+      <ul
+        className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line pt-3 text-[11px] text-ink-muted"
+        aria-label="Leyenda"
+      >
+        {segment.scale.anchors.map((anchor, i) => (
+          <li key={i} className="flex items-center gap-1">
+            <span aria-hidden className="size-2.5 rounded-sm" style={{ backgroundColor: pointColor(i + 1, points) }} />
+            {i + 1} {anchor}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function LikertItemResult({ stats, number }: { stats: LikertStats; number: number }) {
+  const points = stats.counts.length;
+  const total = stats.counts.reduce((sum, c) => sum + c, 0);
+  const { question } = stats;
+
+  return (
+    <li className="flex flex-col gap-1.5">
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 text-xs font-bold tabular-nums text-ink-muted">P{number}</span>
+        <p className="flex-1 text-sm font-semibold leading-snug">
+          {question.prompt}
+          {question.reverse && (
+            <span className="ml-1.5 rounded-full bg-ink/10 px-2 py-0.5 text-[11px] font-bold text-ink-muted">
+              inverso
+            </span>
+          )}
+        </p>
+        {stats.mean !== null && !question.check && (
+          <span className="shrink-0 text-xs font-semibold tabular-nums text-ink-muted">
+            media {formatScore(stats.mean)}
+          </span>
+        )}
+      </div>
+
+      {question.check ? (
+        <p className="ml-7 rounded-xl bg-skip/10 px-3 py-1.5 text-xs font-semibold">
+          👀 Control: {Math.round((stats.checkPassRate ?? 0) * 100)}% marcó lo pedido
+        </p>
+      ) : (
+        <div
+          className="ml-7 flex h-4 overflow-hidden rounded-md bg-ink/10"
+          role="img"
+          aria-label={stats.counts
+            .map((c, i) => `${question.scale.anchors[i]}: ${total ? Math.round((c / total) * 100) : 0}%`)
+            .join(", ")}
+        >
+          {stats.counts.map((count, i) =>
+            count > 0 ? (
+              <div
+                key={i}
+                title={`${i + 1} · ${question.scale.anchors[i]}: ${count}`}
+                style={{ width: `${(count / total) * 100}%`, backgroundColor: pointColor(i + 1, points) }}
+              />
+            ) : null,
+          )}
+        </div>
+      )}
+    </li>
   );
 }

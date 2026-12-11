@@ -21,10 +21,13 @@ const HINT: Record<Question["type"], string> = {
   swipe: "Desliza la tarjeta o usa los botones",
   multiple: "Toca una opción para continuar",
   text: "Escribe tu respuesta y envíala",
+  likert: "Toca la opción que mejor te describa",
 };
 
 interface DeckControlsProps {
   question: Question | null;
+  /** false mientras corre el tiempo mínimo de lectura: los botones se ven atenuados. */
+  ready: boolean;
   /** Posición en vivo de la tarjeta: los botones crecen al arrastrar hacia ellos. */
   intentX: MotionValue<number>;
   intentY: MotionValue<number>;
@@ -33,7 +36,7 @@ interface DeckControlsProps {
 }
 
 /** Botones circulares para responder con una sola mano, sin deslizar. */
-export function DeckControls({ question, intentX, intentY, onAction, className }: DeckControlsProps) {
+export function DeckControls({ question, ready, intentX, intentY, onAction, className }: DeckControlsProps) {
   const noIntent = useTransform(() => swipeProgress(intentX.get(), intentY.get(), "left"));
   const skipIntent = useTransform(() => swipeProgress(intentX.get(), intentY.get(), "up"));
   const yesIntent = useTransform(() => swipeProgress(intentX.get(), intentY.get(), "right"));
@@ -48,7 +51,9 @@ export function DeckControls({ question, intentX, intentY, onAction, className }
         className,
       )}
     >
-      <div className="flex items-center justify-center gap-5">
+      <div
+        className={cn("flex items-center justify-center gap-5 transition-opacity duration-300", !ready && "opacity-60")}
+      >
         <ControlButton
           tone="no"
           icon={X}

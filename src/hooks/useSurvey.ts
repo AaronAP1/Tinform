@@ -59,14 +59,14 @@ export function useSurvey(survey: Survey) {
   const index = state.history.length;
 
   const answer = useCallback(
-    (questionIndex: number, value: AnswerValue, direction: SwipeDirection) => {
+    (questionIndex: number, value: AnswerValue, direction: SwipeDirection, timeMs?: number) => {
       const question = survey.questions[questionIndex];
       if (!question) return;
       dispatch({
         type: "answer",
         index: questionIndex,
         total,
-        record: { questionId: question.id, answer: value, direction },
+        record: { questionId: question.id, answer: value, direction, timeMs },
         elapsedMs: Date.now() - (startedAt.current ?? Date.now()),
       });
     },

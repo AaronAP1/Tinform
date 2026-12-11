@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
+  AnimatePresence,
   animate,
   motion,
   useIsPresent,
@@ -12,7 +13,16 @@ import {
   type PanInfo,
   type Variants,
 } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Hand, ListChecks, PenLine, SendHorizontal } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Hand,
+  ListChecks,
+  PenLine,
+  SendHorizontal,
+  SlidersHorizontal,
+} from "lucide-react";
 
 import { cn } from "@/lib/cn";
 import { haptic } from "@/lib/haptics";
@@ -29,6 +39,7 @@ import {
   DEFAULT_SWIPE_LABELS,
   type AnswerValue,
   type DeckAction,
+  type LikertQuestion,
   type MultipleChoiceQuestion,
   type Question,
   type ShortTextQuestion,
@@ -45,13 +56,31 @@ export interface SurveyCardProps {
   isTop: boolean;
   /** Si viene de un "Deshacer", entra volando desde esa dirección. */
   enterFrom: SwipeDirection | null;
+  /** false mientras corre el tiempo mínimo de lectura. */
+  ready: boolean;
+  /** Duración de ese tiempo mínimo (para la barra de lectura). */
+  readMs: number;
+  /** Cambia cada vez que se intenta responder antes de tiempo: la tarjeta tiembla. */
+  nudge: number;
   /** Valores compartidos con los controles para reaccionar al arrastre. */
   intentX: MotionValue<number>;
   intentY: MotionValue<number>;
   onCommit: (answer: AnswerValue, direction: SwipeDirection) => void;
+  onTooFast: () => void;
 }
 
-export function SurveyCard({ question, isTop, enterFrom, intentX, intentY, onCommit }: SurveyCardProps) {
+export function SurveyCard({
+  question,
+  isTop,
+  enterFrom,
+  ready,
+  readMs,
+  nudge,
+  intentX,
+  intentY,
+  onCommit,
+  onTooFast,
+}: SurveyCardProps) {
   const isPresent = useIsPresent();
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -80,12 +109,20 @@ export function SurveyCard({ question, isTop, enterFrom, intentX, intentY, onCom
   useMotionValueEvent(x, "change", syncIntent);
   useMotionValueEvent(y, "change", syncIntent);
 
+  // "Aún no": sacudida corta cuando se intenta responder sin haber leído.
+  useEffect(() => {
+    if (nudge === 0) return;
+    const controls = animate(x, [null, -14, 12, -8, 5, 0], { duration: 0.45, ease: "easeOut" });
+    return () => controls.stop();
+  }, [nudge, x]);
+
   const handleDragEnd = (_event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) => {
     isDragging.current = false;
     armedDirection.current = null;
 
     const direction = resolveSwipeDirection({ x: x.get(), y: y.get() }, info.velocity);
-    if (direction) {
+    if (direction && !ready) onTooFast();
+    else if (direction) {
       haptic();
       onCommit(direction === "up" ? { kind: "skipped" } : { kind: "swipe", value: direction === "right" }, direction);
       return;
@@ -131,12 +168,29 @@ export function SurveyCard({ question, isTop, enterFrom, intentX, intentY, onCom
       )}
     >
       {isSwipe && <SwipeTint x={x} y={y} />}
+      <AnimatePresence>
+        {isTop && !ready && readMs > 0 && <ReadingBar key="reading" durationMs={readMs} />}
+      </AnimatePresence>
 
       <div className="relative flex min-h-0 flex-1 flex-col p-5">
         <CardHeader question={question} />
         {question.type === "swipe" && <SwipeBody question={question} />}
         {question.type === "multiple" && (
-          <ChoiceBody question={question} onChoose={(optionId) => onCommit({ kind: "choice", optionId }, "right")} />
+          <ChoiceBody
+            question={question}
+            ready={ready}
+            onTooFast={onTooFast}
+            onChoose={(optionId) => onCommit({ kind: "choice", optionId }, "right")}
+          />
+        )}
+        {question.type === "likert" && (
+          <LikertBody
+            question={question}
+            active={isTop && isPresent}
+            ready={ready}
+            onTooFast={onTooFast}
+            onChoose={(value) => onCommit({ kind: "scale", value }, "right")}
+          />
         )}
         {question.type === "text" && (
           <TextBody question={question} onSubmit={(value) => onCommit({ kind: "text", value }, "right")} />
@@ -154,6 +208,7 @@ const TYPE_HINT = {
   swipe: { icon: Hand, label: "Desliza" },
   multiple: { icon: ListChecks, label: "Elige una" },
   text: { icon: PenLine, label: "Respuesta corta" },
+  likert: { icon: SlidersHorizontal, label: "Escala" },
 } as const;
 
 function CardHeader({ question }: { question: Question }) {
@@ -212,9 +267,13 @@ function SwipeBody({ question }: { question: SwipeQuestion }) {
 
 function ChoiceBody({
   question,
+  ready,
+  onTooFast,
   onChoose,
 }: {
   question: MultipleChoiceQuestion;
+  ready: boolean;
+  onTooFast: () => void;
   onChoose: (optionId: string) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -224,6 +283,7 @@ function ChoiceBody({
 
   const choose = (optionId: string) => {
     if (selected) return;
+    if (!ready) return onTooFast();
     haptic();
     setSelected(optionId);
     timer.current = window.setTimeout(() => onChoose(optionId), CHOICE_ADVANCE_DELAY_MS);
@@ -401,5 +461,120 @@ function SwipeStamps({
         SALTAR
       </motion.div>
     </>
+  );
+}
+
+/* ───────────────────────── Escala Likert ───────────────────────── */
+
+/**
+ * Un ítem por tarjeta y todas las anclas visibles (como en el instrumento en papel),
+ * en lista vertical: las matrices de escritorio funcionan mal en el teléfono.
+ */
+function LikertBody({
+  question,
+  active,
+  ready,
+  onTooFast,
+  onChoose,
+}: {
+  question: LikertQuestion;
+  active: boolean;
+  ready: boolean;
+  onTooFast: () => void;
+  onChoose: (value: number) => void;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const anchors = question.scale.anchors;
+  const compact = anchors.length > 5;
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const choose = (value: number) => {
+    if (selected !== null) return;
+    if (!ready) return onTooFast();
+    haptic();
+    setSelected(value);
+    timer.current = window.setTimeout(() => onChoose(value), CHOICE_ADVANCE_DELAY_MS);
+  };
+
+  // Escritorio: teclas 1…N.
+  const chooseRef = useRef(choose);
+  useEffect(() => {
+    chooseRef.current = choose;
+  });
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      const value = Number(event.key);
+      if (Number.isInteger(value) && value >= 1 && value <= anchors.length) chooseRef.current(value);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, anchors.length]);
+
+  return (
+    <div className="mt-4 flex min-h-0 flex-1 flex-col">
+      <h2 className={cn(promptClass, "text-[clamp(19px,5.4vw,23px)]")}>{question.prompt}</h2>
+      <div
+        role="radiogroup"
+        aria-label={question.prompt}
+        className={cn("-mx-1 mt-4 flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1", compact ? "gap-1" : "gap-2")}
+      >
+        {anchors.map((label, i) => {
+          const value = i + 1;
+          const isSelected = selected === value;
+          return (
+            <motion.button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              onClick={() => choose(value)}
+              animate={isSelected ? { scale: [1, 1.03, 1] } : { scale: 1 }}
+              transition={{ duration: 0.28 }}
+              className={cn(
+                "flex w-full flex-1 items-center gap-3 rounded-2xl border-2 px-2.5 text-left font-medium leading-tight",
+                "transition-[background-color,border-color,color,opacity,translate] duration-150 active:translate-y-0.5",
+                compact ? "max-h-12 min-h-9 text-sm" : "max-h-14 min-h-11 text-[15px]",
+                isSelected ? "border-brand bg-brand text-white" : "border-line bg-canvas/60 hover:border-brand/40",
+                selected !== null && !isSelected && "opacity-45",
+                selected !== null && "pointer-events-none",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "grid size-7 shrink-0 place-items-center rounded-lg text-xs font-bold tabular-nums",
+                  isSelected ? "bg-white/20" : "bg-surface",
+                )}
+              >
+                {value}
+              </span>
+              <span className="flex-1">{label}</span>
+            </motion.button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Barra fina que se llena durante el tiempo mínimo de lectura. */
+function ReadingBar({ durationMs }: { durationMs: number }) {
+  return (
+    <motion.div
+      aria-hidden
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1 bg-brand/15"
+      exit={{ opacity: 0, transition: { duration: 0.25 } }}
+    >
+      <motion.div
+        className="h-full origin-left bg-brand"
+        initial={{ scaleX: 0 }}
+        animate={{ scaleX: 1 }}
+        transition={{ duration: durationMs / 1000, ease: "linear" }}
+      />
+    </motion.div>
   );
 }

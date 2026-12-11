@@ -1,4 +1,4 @@
-import type { SurveyRecord, User } from "@/types/survey";
+import type { LikertQuestion, LikertScale, SurveyRecord, User } from "@/types/survey";
 
 import { mockSurvey } from "./mockSurvey";
 
@@ -28,6 +28,29 @@ export interface SeedBaseline {
   /** Palabras frecuentes por pregunta de texto. */
   words?: Record<string, string[]>;
 }
+
+/** Escala de ejemplo (no es un instrumento validado): muestra ítems inversos y un ítem de control. */
+const IA_ATTITUDE: LikertScale = {
+  id: "s-ia-actitud",
+  name: "Actitud hacia la IA en el estudio (ejemplo)",
+  anchors: [
+    "Totalmente en desacuerdo",
+    "En desacuerdo",
+    "Ni de acuerdo ni en desacuerdo",
+    "De acuerdo",
+    "Totalmente de acuerdo",
+  ],
+};
+
+const likert = (id: string, prompt: string, extra: Partial<LikertQuestion> = {}): LikertQuestion => ({
+  id,
+  type: "likert",
+  category: IA_ATTITUDE.name,
+  emoji: "📏",
+  scale: IA_ATTITUDE,
+  prompt,
+  ...extra,
+});
 
 const UNI = "Universidad Central";
 const day = (d: number) => Date.UTC(2026, 10, d);
@@ -87,6 +110,13 @@ export const SEED_SURVEYS: SurveyRecord[] = [
           { id: "total", label: "Totalmente", emoji: "😎" },
         ],
       },
+      likert("ia-at-1", "La IA me ayuda a entender mejor los temas de clase."),
+      likert("ia-at-2", "Siento que dependo demasiado de la IA para hacer mis tareas.", { reverse: true }),
+      likert("ia-at-3", "Usar IA para estudiar es una forma válida de aprender."),
+      likert("ia-at-control", "Para confirmar que lees con atención, marca «En desacuerdo».", {
+        check: { expected: "2" },
+      }),
+      likert("ia-at-4", "Prefiero resolver los ejercicios sin ayuda de la IA.", { reverse: true }),
       {
         id: "ia-palabra",
         type: "text",
@@ -227,6 +257,14 @@ export const SEED_SURVEYS: SurveyRecord[] = [
           { id: "amigos", label: "Hablar con amigos", emoji: "🫂" },
           { id: "dormir", label: "Dormir", emoji: "😴" },
         ],
+      },
+      {
+        id: "be-control",
+        type: "swipe",
+        category: "Control",
+        emoji: "👀",
+        prompt: "Para confirmar que lees con atención, desliza a la IZQUIERDA (No).",
+        check: { expected: "no" },
       },
       {
         id: "be-apoyo",

@@ -7,7 +7,7 @@ import { ArrowLeft, Star } from "lucide-react";
 
 import { buttonClass, inputClass } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
-import { POINTS_PER_RESPONSE, actions, useAppState, useSession, useSurveyRecord } from "@/lib/store";
+import { actions, claimablePoints, useAppState, useSession, useSurveyRecord } from "@/lib/store";
 import { CATEGORIES, CATEGORY_EMOJI, type SurveyCategory, type UserRole } from "@/types/survey";
 
 const ROLES: UserRole[] = ["Estudiante", "Docente", "Investigador/a"];
@@ -25,7 +25,7 @@ export function AuthScreen() {
   const fromSurvey = useSurveyRecord(params.get("desde") ?? undefined);
   const { ready, user } = useSession();
   const { responses } = useAppState();
-  const guestResponses = responses.filter((r) => r.respondentId === null).length;
+  const pendingPoints = claimablePoints(responses);
 
   const [mode, setMode] = useState<"registro" | "entrar">(params.get("modo") === "entrar" ? "entrar" : "registro");
   const [notice, setNotice] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function AuthScreen() {
             <Star className="mt-0.5 size-4 shrink-0 fill-skip text-skip" aria-hidden />
             <span>
               ¡Gracias por responder «{fromSurvey.title}»!{" "}
-              {guestResponses > 0 && `Al entrar sumas ${guestResponses * POINTS_PER_RESPONSE} puntos a tu perfil.`}
+              {pendingPoints > 0 && `Al entrar sumas ${pendingPoints} puntos a tu perfil.`}
             </span>
           </p>
         )}

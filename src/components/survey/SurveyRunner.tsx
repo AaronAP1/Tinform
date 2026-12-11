@@ -76,6 +76,7 @@ export function SurveyRunner({ survey, onFinish, onExit }: SurveyRunnerProps) {
 
       <SwipeDeck
         questions={questions}
+        minReadTime={survey.quality?.minReadTime ?? true}
         index={index}
         lastAction={lastAction}
         onAnswer={answer}
