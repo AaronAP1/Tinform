@@ -4,10 +4,21 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Eye, Lightbulb, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import {
+  ClipboardPaste,
+  Eye,
+  LayoutTemplate,
+  Lightbulb,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 
 import { Switch, Toggle } from "@/components/builder/controls";
 import {
+  appendItems,
   cardCount,
   createControlQuestion,
   createQuestion,
@@ -15,6 +26,7 @@ import {
   createScaleItem,
   flattenItems,
   hasAttentionCheck,
+  isPristine,
   itemKey,
   makeSurveyId,
   toDraftItems,
@@ -22,8 +34,12 @@ import {
   type Draft,
   type DraftItem,
 } from "@/components/builder/draft";
+import { ImportSheet } from "@/components/builder/ImportSheet";
+import type { ImportResult } from "@/components/builder/importers";
 import { BASIC_TYPES, QuestionEditor } from "@/components/builder/QuestionEditor";
 import { ScaleEditor } from "@/components/builder/ScaleEditor";
+import { TemplateSheet } from "@/components/builder/TemplateSheet";
+import type { SurveyTemplate } from "@/components/builder/templates";
 import { SurveyRunner } from "@/components/survey/SurveyRunner";
 import { Card, ScreenFallback, buttonClass, inputClass } from "@/components/ui/primitives";
 import { useRequireUser } from "@/hooks/useRequireUser";
@@ -37,7 +53,10 @@ const TARGETS = [50, 100, 200, 300, 500];
 /** Crear (o seguir editando un borrador de) una encuesta. Requiere cuenta. */
 export function BuilderScreen() {
   const { ready, user } = useRequireUser();
-  const editId = useSearchParams().get("editar") ?? undefined;
+  const params = useSearchParams();
+  const editId = params.get("editar") ?? undefined;
+  // /panel/nueva?importar=1 o ?plantilla=1 abren directamente esa hoja.
+  const initialSheet = params.has("importar") ? "import" : params.has("plantilla") ? "template" : null;
   const existing = useSurveyRecord(editId);
 
   if (!ready || !user || (editId && existing === undefined)) return <ScreenFallback />;
@@ -60,10 +79,20 @@ export function BuilderScreen() {
     );
   }
 
-  return <BuilderForm key={existing?.id ?? "nueva"} user={user} existing={existing ?? null} />;
+  return (
+    <BuilderForm key={existing?.id ?? "nueva"} user={user} existing={existing ?? null} initialSheet={initialSheet} />
+  );
 }
 
-function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | null }) {
+function BuilderForm({
+  user,
+  existing,
+  initialSheet,
+}: {
+  user: User;
+  existing: SurveyRecord | null;
+  initialSheet: "import" | "template" | null;
+}) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() =>
     existing
@@ -87,6 +116,8 @@ function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | 
         },
   );
   const [error, setError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"import" | "template" | null>(initialSheet);
+  const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ survey: SurveyRecord; phase: "running" | "done"; attempt: number } | null>(
     null,
   );
@@ -102,6 +133,26 @@ function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | 
     setItems(items);
   };
   const addItem = (item: DraftItem) => setItems([...draft.items, item]);
+
+  /** Preguntas que llegan de afuera: si el borrador está vacío lo reemplazan, si no se agregan al final. */
+  const bringIn = (incoming: DraftItem[], meta: Partial<Pick<Draft, "title" | "description" | "category">>) => {
+    const pristine = isPristine(draft);
+    setDraft((d) => ({
+      ...d,
+      items: appendItems(pristine ? [] : d.items, incoming),
+      title: d.title.trim() || meta.title || "",
+      description: d.description.trim() || meta.description || "",
+      category: pristine && meta.category ? meta.category : d.category,
+    }));
+    const count = incoming.reduce((sum, item) => sum + cardCount(item), 0);
+    setNotice(`${pristine ? "Listo" : "Agregamos"}: ${count} preguntas. Revísalas antes de publicar.`);
+    setError(null);
+    setSheet(null);
+  };
+  const applyImport = (result: ImportResult) =>
+    bringIn(result.items, { title: result.title ?? undefined, description: result.description ?? undefined });
+  const applyTemplate = (template: SurveyTemplate) =>
+    bringIn(template.items, { title: template.title, description: template.description, category: template.category });
 
   const questions = flattenItems(draft.items, draft.category);
   // Número de la primera tarjeta de cada bloque (las escalas ocupan varias).
@@ -155,6 +206,38 @@ function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | 
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-6 pt-2">
+        {notice && (
+          <p
+            role="status"
+            className="flex items-start justify-between gap-3 rounded-2xl bg-yes/10 p-3 text-sm font-semibold text-yes"
+          >
+            ✓ {notice}
+            <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso" className="shrink-0">
+              <X className="size-4" aria-hidden />
+            </button>
+          </p>
+        )}
+
+        {/* Atajos: no empezar desde cero */}
+        {!existing && isPristine(draft) && (
+          <Card tone="highlight" padding="lg" className="flex flex-col gap-3">
+            <div>
+              <p className="font-display text-base font-bold">¿Ya tienes tus preguntas?</p>
+              <p className="text-sm text-ink-muted">
+                Tráelas de Google Forms, Microsoft Forms, Word, PDF o Qualtrics, o parte de una plantilla.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setSheet("import")} className={buttonClass("primary", "md")}>
+                <ClipboardPaste className="size-4" aria-hidden /> Importar
+              </button>
+              <button type="button" onClick={() => setSheet("template")} className={buttonClass("secondary", "md")}>
+                <LayoutTemplate className="size-4" aria-hidden /> Plantillas
+              </button>
+            </div>
+          </Card>
+        )}
+
         {/* 1 · Lo básico */}
         <Card padding="lg" className="flex flex-col gap-4">
           <h2 className="font-display text-base font-bold">1 · Lo básico</h2>
@@ -290,6 +373,14 @@ function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | 
                 </span>
               </button>
             </div>
+            <div className="mt-2 flex flex-wrap justify-center gap-1">
+              <button type="button" onClick={() => setSheet("import")} className={buttonClass("link", "sm")}>
+                <ClipboardPaste className="size-4" aria-hidden /> Importar de otro formulario
+              </button>
+              <button type="button" onClick={() => setSheet("template")} className={buttonClass("link", "sm")}>
+                <LayoutTemplate className="size-4" aria-hidden /> Plantillas
+              </button>
+            </div>
           </div>
 
           <p className="flex items-start gap-2 px-1 text-xs text-ink-muted">
@@ -361,6 +452,9 @@ function BuilderForm({ user, existing }: { user: User; existing: SurveyRecord | 
           </button>
         </div>
       </div>
+
+      <ImportSheet open={sheet === "import"} onClose={() => setSheet(null)} onImport={applyImport} />
+      <TemplateSheet open={sheet === "template"} onClose={() => setSheet(null)} onPick={applyTemplate} />
 
       {/* Vista previa: exactamente lo que verá quien responde (con los mismos controles). */}
       <AnimatePresence>

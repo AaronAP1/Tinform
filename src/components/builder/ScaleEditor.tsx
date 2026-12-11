@@ -162,7 +162,7 @@ export function ScaleEditor({
                 />
                 <button
                   type="button"
-                  disabled={regularCount <= 2}
+                  disabled={regularCount <= 1}
                   onClick={() => onChange({ ...scale, items: scale.items.filter((it) => it.id !== item.id) })}
                   aria-label={`Quitar ítem ${i + 1}`}
                   className={buttonClass("ghost", "icon")}

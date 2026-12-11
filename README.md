@@ -48,7 +48,7 @@ src/
 │   └── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
 ├── components/
 │   ├── screens/              # Una pantalla por ruta
-│   ├── builder/              # Creador: modelo del borrador, editor de preguntas y de escalas
+│   ├── builder/              # Creador: borrador, editores, importadores (texto / .qsf) y plantillas
 │   ├── survey/               # Mazo swipeable: SwipeDeck, SurveyCard, DeckControls, ProgressBar,
 │   │                         # SurveyRunner (header + mazo) y SurveyIntro (portada + consentimiento)
 │   ├── summary/              # CompletionScreen (cierre con invitación)
@@ -60,6 +60,36 @@ src/
 │                             # scales (anclas Likert), swipe, insights…
 └── types/survey.ts
 ```
+
+## Importar preguntas y plantillas
+
+Desde **Nueva encuesta**, con los botones **Importar** y **Plantillas**, o desde el panel vacío.
+`src/components/builder/importers.ts` lee:
+
+- **Texto pegado** desde Google Forms o Microsoft Forms (vista previa → seleccionar todo → copiar), Word o PDF. Detecta:
+  - **Preguntas:** terminan en «?», van numeradas o llevan el `*` de obligatoria.
+  - **Opciones:** viñetas, `a)` o líneas sueltas.
+  - **Respuesta abierta:** marcadores como «Tu respuesta».
+  - **Tipo de tarjeta:** Sí/No o Verdadero/Falso pasan a swipe. Las anclas Likert conocidas y las escalas lineales 1–N pasan a escala. Las preguntas seguidas con las mismas opciones se agrupan en un bloque.
+  - **Leyendas:** del tipo `1 = Nunca, 2 = …`.
+  - **Ruido:** ignora el texto propio de Google Forms ("Enviar", "Borrar formulario"…).
+  - **Lista suelta de afirmaciones:** se importa como escala.
+- **Archivo `.qsf` de Qualtrics:**
+  - Opción múltiple, texto y matrices Likert (filas = ítems, columnas = anclas).
+  - Respeta el orden de los bloques y omite la papelera.
+  - Avisa de los tipos no compatibles.
+
+Siempre hay una vista previa con avisos antes de agregar. Si el borrador está vacío, lo importado lo reemplaza; si no, se agrega al final.
+
+Las plantillas (`templates.ts`) son ejemplos editables, **no instrumentos validados**.
+
+### Siguiente paso: conexión directa (requiere backend)
+
+| Integración | Qué hace falta |
+| --- | --- |
+| Google Forms | Proyecto en Google Cloud con OAuth (scope `forms.body.readonly`) y una ruta de servidor que llame a `forms.get`. El JSON de la API se mapea igual que el `.qsf`; las cuadrículas pasan a escalas. |
+| Generar con IA | Ruta de servidor con la API de Claude que, a partir del objetivo del estudio, devuelva un borrador en el formato de `Draft`. Necesita una API key en el servidor, nunca en el navegador. |
+| Microsoft Forms | No tiene una API pública de lectura de formularios: se usa el texto pegado. |
 
 ## Escalas validadas (Likert)
 

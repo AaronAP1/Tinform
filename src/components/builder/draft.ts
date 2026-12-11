@@ -61,6 +61,32 @@ export function nextId(prefix: string, ids: string[]): string {
   return `${prefix}${maxNumber(ids) + 1}`;
 }
 
+/**
+ * Agrega bloques que vienen de afuera (importación o plantilla) renumerando sus
+ * ids para que no choquen con los del borrador.
+ */
+export function appendItems(base: DraftItem[], incoming: DraftItem[]): DraftItem[] {
+  let q = maxNumber(questionIds(base));
+  let s = maxNumber(base.filter((item) => item.kind === "scale").map((item) => item.id));
+  const renumbered = incoming.map((item): DraftItem => {
+    if (item.kind === "question") return { kind: "question", question: { ...item.question, id: `q${++q}` } };
+    return { ...item, id: `s${++s}`, items: item.items.map((it) => ({ ...it, id: `q${++q}` })) };
+  });
+  return [...base, ...renumbered];
+}
+
+/** Borrador recién abierto, sin nada escrito todavía. */
+export function isPristine(draft: Draft): boolean {
+  const [first] = draft.items;
+  return (
+    !draft.title.trim() &&
+    !draft.description.trim() &&
+    draft.items.length === 1 &&
+    first.kind === "question" &&
+    !first.question.prompt.trim()
+  );
+}
+
 /* ───────────────────────── Fábricas ───────────────────────── */
 
 export function createQuestion(type: BasicType, items: DraftItem[]): DraftItem {
@@ -217,7 +243,7 @@ export function validate(draft: Draft): string | null {
     if (!item.name.trim()) return `Ponle nombre a la escala de la pregunta ${number + 1}.`;
     if (item.anchors.some((anchor) => !anchor.trim())) return `Completa todas las etiquetas de ${label}.`;
     const regular = item.items.filter((i) => !i.check);
-    if (regular.length < 2) return `${capitalize(label)} necesita al menos 2 ítems.`;
+    if (regular.length < 1) return `${capitalize(label)} necesita al menos 1 ítem.`;
     const empty = item.items.findIndex((i) => !i.check && !i.prompt.trim());
     if (empty >= 0) return `Escribe el ítem ${empty + 1} de ${label}.`;
     number += item.items.length;

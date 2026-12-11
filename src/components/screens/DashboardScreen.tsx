@@ -100,6 +100,14 @@ export function DashboardScreen() {
               <Link href="/panel/nueva" className={buttonClass("primary", "lg", "mt-1 w-full")}>
                 <Plus className="size-5" aria-hidden /> Crear mi primera encuesta
               </Link>
+              <div className="flex flex-wrap justify-center gap-1">
+                <Link href="/panel/nueva?importar=1" className={buttonClass("link", "sm")}>
+                  Importar de Google Forms u otro
+                </Link>
+                <Link href="/panel/nueva?plantilla=1" className={buttonClass("link", "sm")}>
+                  Usar una plantilla
+                </Link>
+              </div>
             </Card>
           ) : (
             mine.map(({ survey, responses: count }) => (
