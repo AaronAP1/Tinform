@@ -31,6 +31,16 @@ En `/entrar`, el botón **"Entrar con la cuenta demo"** abre un panel con datos 
 > Para pasar a producción, reemplaza `actions` y los hooks de `store.ts` por llamadas a una API (con autenticación real);
 > las pantallas no cambian.
 
+## Base de datos (Supabase / PostgreSQL)
+
+Diseño completo, diagrama y reglas en **[docs/base-de-datos.md](docs/base-de-datos.md)**.
+
+- `supabase/migrations/`: esquema con tablas, validaciones, ciclo de vida de encuestas, envío de respuestas (`submit_response`) y seguridad por fila (RLS).
+- `supabase/seed.sql`: datos de ejemplo para desarrollo.
+- `npm run db:check`: prueba el esquema en PostgreSQL embebido (PGlite), sin necesitar Supabase. Cubre 42 reglas: permisos por rol, anonimato, puntos, contadores y validaciones.
+
+La app todavía usa `localStorage` (`src/lib/store.ts`). El siguiente paso es conectarla a Supabase manteniendo la misma API.
+
 ## Stack
 
 Next.js 16 (App Router, Cache Components) · React 19 · TypeScript · Tailwind CSS v4 (tokens en `globals.css`) ·
