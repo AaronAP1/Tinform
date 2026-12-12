@@ -16,10 +16,20 @@ interface SurveyIntroProps {
   isOwner: boolean;
   onStart: () => void;
   onShare: () => void;
+  /** A dónde vuelve el botón de arriba (por defecto, Explorar). */
+  back?: { href: string; label: string };
 }
 
 /** Portada para quien responde: de qué trata, quién la hace, cuánto toma y consentimiento. */
-export function SurveyIntro({ survey, responses, alreadyAnswered, isOwner, onStart, onShare }: SurveyIntroProps) {
+export function SurveyIntro({
+  survey,
+  responses,
+  alreadyAnswered,
+  isOwner,
+  onStart,
+  onShare,
+  back = { href: "/explorar", label: "Explorar" },
+}: SurveyIntroProps) {
   const consentId = useId();
   const [consent, setConsent] = useState(false);
   const isOpen = survey.status === "active" || isOwner;
@@ -27,9 +37,9 @@ export function SurveyIntro({ survey, responses, alreadyAnswered, isOwner, onSta
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between px-3 pt-[max(env(safe-area-inset-top),10px)]">
-        <Link href="/explorar" className={buttonClass("ghost", "sm")}>
+        <Link href={back.href} className={buttonClass("ghost", "sm")}>
           <ArrowLeft className="size-4" aria-hidden />
-          Explorar
+          {back.label}
         </Link>
         <button
           type="button"

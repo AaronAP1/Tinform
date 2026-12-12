@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import QRCode from "qrcode";
-import { Check, Copy, MessageCircle, Share2, X } from "lucide-react";
+import { Check, Copy, MessageCircle, Plus, Share2, Users, X } from "lucide-react";
 
 import { buttonClass } from "@/components/ui/primitives";
+import { copyText } from "@/components/app/QrImage";
+import { swapMessage } from "@/lib/circles";
+import { cn } from "@/lib/cn";
 import { haptic } from "@/lib/haptics";
+import { actions, useCircles, useSession } from "@/lib/store";
 import type { SurveyRecord } from "@/types/survey";
 
 export function surveyUrl(surveyId: string): string {
@@ -185,10 +190,74 @@ function SheetContent({
             Más opciones
           </button>
         </div>
+        {audience === "owner" && <SwapTools survey={survey} url={url} />}
         <span className="sr-only" aria-live="polite">
           {copied === "ok" ? "Enlace copiado" : ""}
         </span>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** Para quien creó la encuesta: mensaje de intercambio para grupos y círculos. */
+function SwapTools({ survey, url }: { survey: SurveyRecord; url: string }) {
+  const { user } = useSession();
+  const circles = useCircles().filter((c) => user && c.members.some((m) => m.userId === user.id));
+  const [copied, setCopied] = useState<"ok" | "error" | null>(null);
+  const message = swapMessage(survey.title, url);
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-4">
+      <div className="flex flex-col gap-2 rounded-3xl bg-canvas p-3">
+        <p className="text-xs font-bold text-ink-muted">Para grupos de intercambio (WhatsApp, Telegram…)</p>
+        <p className="whitespace-pre-line text-sm">{message}</p>
+        <button
+          type="button"
+          onClick={async () => setCopied((await copyText(message)) ? "ok" : "error")}
+          className={buttonClass("secondary", "sm", "self-start")}
+        >
+          {copied === "ok" ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+          {copied === "ok" ? "Copiado" : copied === "error" ? "No se pudo copiar" : "Copiar mensaje"}
+        </button>
+      </div>
+
+      {survey.status === "active" && (
+        <div className="flex flex-col gap-2">
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
+            <Users className="size-4 text-brand" aria-hidden /> Sumar a un círculo
+          </p>
+          {circles.length === 0 ? (
+            <Link href="/circulos" className="text-sm text-brand underline-offset-2 hover:underline">
+              Crea o únete a un círculo de intercambio →
+            </Link>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {circles.map((circle) => {
+                const added = circle.surveys.some((e) => e.surveyId === survey.id);
+                return (
+                  <button
+                    key={circle.id}
+                    type="button"
+                    aria-pressed={added}
+                    onClick={() =>
+                      added
+                        ? actions.removeSurveyFromCircle(circle.code, survey.id)
+                        : actions.addSurveyToCircle(circle.code, survey.id)
+                    }
+                    className={cn(
+                      "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition",
+                      added ? "bg-brand text-white" : "bg-surface text-ink-muted ring-1 ring-line hover:text-ink",
+                    )}
+                  >
+                    {added ? <Check className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
+                    {circle.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

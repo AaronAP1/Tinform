@@ -153,3 +153,22 @@ export interface DeckAction {
 }
 
 export const DEFAULT_SWIPE_LABELS = { yes: "SÍ", no: "NO" } as const;
+
+/** Círculo de intercambio: un grupo que se responde las encuestas entre sí. */
+export interface CircleMember {
+  userId: string;
+  name: string;
+  joinedAt: number;
+}
+
+export interface Circle {
+  id: string;
+  /** Código del link de invitación: /c/{code} */
+  code: string;
+  name: string;
+  ownerId: string;
+  createdAt: number;
+  members: CircleMember[];
+  /** Encuestas que cada miembro sumó (solo las propias). */
+  surveys: Array<{ surveyId: string; addedBy: string }>;
+}

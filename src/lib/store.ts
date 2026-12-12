@@ -1,8 +1,9 @@
 import { useMemo, useSyncExternalStore } from "react";
 
+import { SEED_CIRCLES } from "@/data/seedCircles";
 import { DEMO_USER, SEED_SURVEYS } from "@/data/seedSurveys";
 import { assessResponse, isValidResponse } from "@/lib/quality";
-import type { AnswerRecord, QualityFlag, ResponseRecord, SurveyRecord, User } from "@/types/survey";
+import type { AnswerRecord, Circle, QualityFlag, ResponseRecord, SurveyRecord, User } from "@/types/survey";
 
 /**
  * "Backend" simulado del prototipo: cuentas, encuestas y respuestas viven en
@@ -19,6 +20,8 @@ interface PersistedState {
   /** Encuestas creadas o editadas aquí (pisan a las de ejemplo con el mismo id). */
   surveys: SurveyRecord[];
   responses: ResponseRecord[];
+  /** Círculos creados o modificados aquí (pisan a los de ejemplo con el mismo id). */
+  circles: Circle[];
 }
 
 export interface AppState extends PersistedState {
@@ -28,7 +31,7 @@ export interface AppState extends PersistedState {
   signedOut: boolean;
 }
 
-const EMPTY: PersistedState = { accounts: [], sessionUserId: null, surveys: [], responses: [] };
+const EMPTY: PersistedState = { accounts: [], sessionUserId: null, surveys: [], responses: [], circles: [] };
 const SERVER_STATE: AppState = { ...EMPTY, ready: false, signedOut: false };
 
 let state: AppState | null = null;
@@ -44,15 +47,16 @@ function read(): PersistedState {
       sessionUserId: typeof parsed.sessionUserId === "string" ? parsed.sessionUserId : null,
       surveys: Array.isArray(parsed.surveys) ? parsed.surveys : [],
       responses: Array.isArray(parsed.responses) ? parsed.responses : [],
+      circles: Array.isArray(parsed.circles) ? parsed.circles : [],
     };
   } catch {
     return EMPTY; // localStorage bloqueado o datos corruptos: arrancamos vacíos
   }
 }
 
-function write({ accounts, sessionUserId, surveys, responses }: PersistedState) {
+function write({ accounts, sessionUserId, surveys, responses, circles }: PersistedState) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, sessionUserId, surveys, responses }));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, sessionUserId, surveys, responses, circles }));
   } catch {
     // Sin almacenamiento (modo privado, iframe con sandbox…): seguimos en memoria.
   }
@@ -111,6 +115,13 @@ function allSurveys(s: PersistedState): SurveyRecord[] {
   return [...created.sort((a, b) => b.createdAt - a.createdAt), ...seeds];
 }
 
+function allCircles(s: PersistedState): Circle[] {
+  const overrides = new Map(s.circles.map((circle) => [circle.id, circle]));
+  const seeds = SEED_CIRCLES.map((seed) => overrides.get(seed.id) ?? seed);
+  const created = s.circles.filter((circle) => !SEED_CIRCLES.some((seed) => seed.id === circle.id));
+  return [...created.sort((a, b) => b.createdAt - a.createdAt), ...seeds];
+}
+
 /* ───────────────────────── Hooks ───────────────────────── */
 
 export function useAppState(): AppState {
@@ -140,7 +151,41 @@ export function useSurveyRecord(id: string | undefined): SurveyRecord | null | u
   return s.ready ? null : undefined;
 }
 
+export function useCircles(): Circle[] {
+  const s = useAppState();
+  return useMemo(() => allCircles(s), [s]);
+}
+
+/** `undefined` mientras no sabemos (antes de hidratar), `null` si no existe. */
+export function useCircle(code: string | undefined): Circle | null | undefined {
+  const circles = useCircles();
+  const { ready } = useAppState();
+  const found = code ? circles.find((circle) => circle.code === code.toLowerCase()) : undefined;
+  if (found) return found;
+  return ready ? null : undefined;
+}
+
 /* ───────────────────────── Acciones ───────────────────────── */
+
+/** Cambia un círculo (de ejemplo o propio) guardando la versión modificada. */
+function updateCircle(code: string, change: (circle: Circle) => Circle) {
+  setState((s) => {
+    const circle = allCircles(s).find((c) => c.code === code);
+    if (!circle) return s;
+    const next = change(circle);
+    return { ...s, circles: [...s.circles.filter((c) => c.id !== next.id), next] };
+  });
+}
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 18);
+}
 
 export type SignUpInput = Pick<User, "name" | "email" | "university" | "career" | "role" | "interests">;
 
@@ -203,6 +248,66 @@ export const actions = {
 
   signOut() {
     setState((s) => ({ ...s, sessionUserId: null, signedOut: true }));
+  },
+
+  createCircle(name: string): string | null {
+    const user = currentUser(getSnapshot());
+    if (!user) return null;
+    const code = `${slugify(name) || "circulo"}-${newId().slice(0, 4)}`.replace(/^-/, "");
+    const circle: Circle = {
+      id: newId(),
+      code,
+      name: name.trim(),
+      ownerId: user.id,
+      createdAt: Date.now(),
+      members: [{ userId: user.id, name: user.name, joinedAt: Date.now() }],
+      surveys: [],
+    };
+    setState((s) => ({ ...s, circles: [...s.circles, circle] }));
+    return code;
+  },
+
+  joinCircle(code: string) {
+    const user = currentUser(getSnapshot());
+    if (!user) return;
+    updateCircle(code, (circle) =>
+      circle.members.some((m) => m.userId === user.id)
+        ? circle
+        : { ...circle, members: [...circle.members, { userId: user.id, name: user.name, joinedAt: Date.now() }] },
+    );
+  },
+
+  /** Al salir, también se retiran sus encuestas del círculo. */
+  leaveCircle(code: string) {
+    const user = currentUser(getSnapshot());
+    if (!user) return;
+    updateCircle(code, (circle) => ({
+      ...circle,
+      members: circle.members.filter((m) => m.userId !== user.id),
+      surveys: circle.surveys.filter((entry) => entry.addedBy !== user.id),
+    }));
+  },
+
+  /** Solo se pueden sumar encuestas propias y publicadas. */
+  addSurveyToCircle(code: string, surveyId: string) {
+    const snapshot = getSnapshot();
+    const user = currentUser(snapshot);
+    const survey = allSurveys(snapshot).find((s) => s.id === surveyId);
+    if (!user || !survey || survey.ownerId !== user.id || survey.status !== "active") return;
+    updateCircle(code, (circle) =>
+      !circle.members.some((m) => m.userId === user.id) || circle.surveys.some((entry) => entry.surveyId === surveyId)
+        ? circle
+        : { ...circle, surveys: [...circle.surveys, { surveyId, addedBy: user.id }] },
+    );
+  },
+
+  removeSurveyFromCircle(code: string, surveyId: string) {
+    const user = currentUser(getSnapshot());
+    if (!user) return;
+    updateCircle(code, (circle) => ({
+      ...circle,
+      surveys: circle.surveys.filter((entry) => !(entry.surveyId === surveyId && entry.addedBy === user.id)),
+    }));
   },
 
   saveSurvey(survey: SurveyRecord) {

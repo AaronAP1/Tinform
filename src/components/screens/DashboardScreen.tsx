@@ -2,8 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { BarChart3, Compass, LogOut, PencilLine, Plus, Share2 } from "lucide-react";
+import { BarChart3, PencilLine, Plus, Share2, Users } from "lucide-react";
 
 import { BottomNav } from "@/components/app/BottomNav";
 import { ShareSheet } from "@/components/app/ShareSheet";
@@ -19,13 +18,12 @@ import {
 } from "@/components/ui/primitives";
 import { useRequireUser } from "@/hooks/useRequireUser";
 import { countResponses, estimateLabel } from "@/lib/results";
-import { POINTS_PER_RESPONSE, actions, useAppState, useSurveys } from "@/lib/store";
+import { POINTS_PER_RESPONSE, useAppState, useSurveys } from "@/lib/store";
 import { CATEGORY_EMOJI, type SurveyRecord } from "@/types/survey";
 
 /** Vista principal de quien crea encuestas. */
 export function DashboardScreen() {
   const { ready, user } = useRequireUser();
-  const router = useRouter();
   const surveys = useSurveys();
   const { responses } = useAppState();
   const [sharing, setSharing] = useState<SurveyRecord | null>(null);
@@ -56,19 +54,9 @@ export function DashboardScreen() {
             {user.career} · {user.university}
           </p>
         </div>
-        <PointsPill points={user.points} />
-        <button
-          type="button"
-          onClick={() => {
-            actions.signOut();
-            router.replace("/");
-          }}
-          aria-label="Cerrar sesión"
-          title="Cerrar sesión"
-          className={buttonClass("ghost", "icon")}
-        >
-          <LogOut className="size-5" aria-hidden />
-        </button>
+        <Link href="/perfil" aria-label="Ver mis puntos">
+          <PointsPill points={user.points} />
+        </Link>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-6">
@@ -151,16 +139,17 @@ export function DashboardScreen() {
 
         <Card tone="warm" className="flex items-center gap-3">
           <span className="text-3xl" aria-hidden>
-            🤝
+            🔁
           </span>
           <div className="min-w-0 flex-1">
             <p className="font-semibold leading-snug">¿Quieres más respuestas?</p>
             <p className="text-sm text-ink-muted">
-              Responde encuestas de otras personas: cada una suma {POINTS_PER_RESPONSE} puntos y hace comunidad.
+              Únete a un círculo de intercambio: respondes las encuestas del grupo y el grupo responde la tuya. Cada
+              respuesta suma {POINTS_PER_RESPONSE} puntos.
             </p>
           </div>
-          <Link href="/explorar" aria-label="Explorar encuestas" className={buttonClass("secondary", "icon")}>
-            <Compass className="size-5" aria-hidden />
+          <Link href="/circulos" aria-label="Ir a Círculos" className={buttonClass("secondary", "icon")}>
+            <Users className="size-5" aria-hidden />
           </Link>
         </Card>
       </div>

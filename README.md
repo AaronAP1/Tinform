@@ -14,6 +14,24 @@ Las preguntas se responden como tarjetas swipeables. Es mobile-first: en escrito
 
 **Puntos:** cada encuesta de otra persona que respondes con cuenta suma 10. Si respondes sin cuenta, los puntos se suman al registrarte o al iniciar sesión.
 
+## Círculos de intercambio ("respondo la tuya si respondes la mía")
+
+Para los grupos de tesis o de clase que ya se intercambian encuestas por WhatsApp.
+
+1. **Crear o unirse:** en `/circulos` se crea un círculo o se entra con su código. El link `/c/[código]` (o su QR) invita al grupo.
+   Quien abre el link sin cuenta ve de qué trata y se registra para unirse.
+2. **Sumar tu encuesta:** cada miembro suma sus encuestas publicadas, desde el círculo o desde **Compartir** en el panel.
+3. **Responder las de los demás:** el círculo muestra "Te faltan N". Al terminar una, el cierre ofrece **"Siguiente del círculo"**.
+4. **Balance para todos:** cada miembro aparece como "Al día" o "x de y", y cada quien ve cuántos miembros ya respondieron su encuesta.
+
+**Privacidad:** el círculo solo muestra **conteos**. Nadie ve cuáles encuestas respondió otra persona, ni qué respondió.
+En círculos muy pequeños (2 o 3 personas) un conteo puede delatar quién respondió; las respuestas siguen siendo anónimas.
+
+**Compartir más rápido:** la hoja **Compartir** de una encuesta propia incluye un mensaje de intercambio listo para copiar
+("si respondes la mía, respondo la tuya") y botones para sumarla a tus círculos.
+
+**Perfil (`/perfil`):** saldo de puntos con su historial, y cierre de sesión.
+
 ## Cómo correrlo
 
 ```bash
@@ -37,7 +55,7 @@ Diseño completo, diagrama y reglas en **[docs/base-de-datos.md](docs/base-de-da
 
 - `supabase/migrations/`: esquema con tablas, validaciones, ciclo de vida de encuestas, envío de respuestas (`submit_response`) y seguridad por fila (RLS).
 - `supabase/seed.sql`: datos de ejemplo para desarrollo.
-- `npm run db:check`: prueba el esquema en PostgreSQL embebido (PGlite), sin necesitar Supabase. Cubre 42 reglas: permisos por rol, anonimato, puntos, contadores y validaciones.
+- `npm run db:check`: prueba el esquema en PostgreSQL embebido (PGlite), sin necesitar Supabase. Cubre 59 reglas: permisos por rol, anonimato, puntos, contadores, validaciones y círculos.
 
 La app todavía usa `localStorage` (`src/lib/store.ts`). El siguiente paso es conectarla a Supabase manteniendo la misma API.
 
@@ -55,19 +73,22 @@ src/
 │   ├── entrar/               # /entrar      Registro e inicio de sesión
 │   ├── explorar/             # /explorar    Encuestas de otras personas
 │   ├── e/[id]/               # /e/:id       Responder (sin cuenta)
-│   └── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
+│   ├── panel/                # /panel, /panel/nueva, /panel/:id  (requieren cuenta)
+│   ├── circulos/             # /circulos    Mis círculos de intercambio
+│   ├── c/[code]/             # /c/:code     Un círculo (invitación, balance, pendientes)
+│   └── perfil/               # /perfil      Puntos e historial
 ├── components/
 │   ├── screens/              # Una pantalla por ruta
 │   ├── builder/              # Creador: borrador, editores, importadores (texto / .qsf / IA) y plantillas
 │   ├── survey/               # Mazo swipeable: SwipeDeck, SurveyCard, DeckControls, ProgressBar,
 │   │                         # SurveyRunner (header + mazo) y SurveyIntro (portada + consentimiento)
 │   ├── summary/              # CompletionScreen (cierre con invitación)
-│   ├── app/                  # PhoneFrame, BottomNav, ShareSheet (link, QR, WhatsApp)
+│   ├── app/                  # PhoneFrame, BottomNav, ShareSheet (link, QR, WhatsApp, intercambio), QrImage
 │   └── ui/primitives.tsx     # Botones, Card, Chip, Meter, Avatar…
-├── data/                     # Encuestas de ejemplo y cuenta demo
+├── data/                     # Encuestas, círculo de ejemplo y cuenta demo
 ├── hooks/                    # useSurvey (sesión de respuesta), useRequireUser (rutas protegidas)
 ├── lib/                      # store (backend simulado), results (estadísticas y CSV), quality (controles),
-│                             # scales (anclas Likert), swipe, insights…
+│                             # scales (anclas Likert), circles (balance del círculo), swipe, insights…
 └── types/survey.ts
 ```
 

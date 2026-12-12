@@ -12,6 +12,7 @@ El esquema es PostgreSQL estándar. Lo único propio de Supabase es `auth.users`
 | Archivo | Qué es |
 | --- | --- |
 | `supabase/migrations/20261212120000_esquema_inicial.sql` | Tablas, reglas, seguridad |
+| `supabase/migrations/20261212130000_circulos.sql` | Círculos de intercambio |
 | `supabase/seed.sql` | Datos de ejemplo (solo desarrollo) |
 | `scripts/db-check.mjs` | `npm run db:check`: prueba todo sin Supabase (PGlite) |
 
@@ -151,6 +152,55 @@ erDiagram
    - Que estén todas las preguntas.
    - Que cada valor sea del tipo correcto, que la opción pertenezca a su pregunta y que el punto exista en la escala.
 
+## Círculos de intercambio
+
+Grupos que se responden las encuestas entre sí ("respondo la tuya si respondes la mía").
+
+```mermaid
+erDiagram
+  PROFILES ||--o{ CIRCLES : crea
+  CIRCLES ||--|{ CIRCLE_MEMBERS : tiene
+  PROFILES ||--o{ CIRCLE_MEMBERS : "es miembro"
+  CIRCLES ||--o{ CIRCLE_SURVEYS : reúne
+  SURVEYS ||--o{ CIRCLE_SURVEYS : "sumada a"
+  CIRCLE_MEMBERS ||--o{ CIRCLE_SURVEYS : "la sumó"
+
+  CIRCLES {
+    uuid id PK
+    text name
+    text invite_code UK "link /c/código"
+    uuid owner_id FK
+  }
+  CIRCLE_MEMBERS {
+    uuid circle_id PK
+    uuid user_id PK
+    timestamptz joined_at
+  }
+  CIRCLE_SURVEYS {
+    uuid circle_id PK
+    uuid survey_id PK
+    uuid added_by FK
+  }
+```
+
+| Pieza | Qué hace |
+| --- | --- |
+| `circles` | Nombre y código de invitación (minúsculas, números y guiones). Quien lo crea queda como primer miembro (trigger). |
+| `circle_members` | Quién está en cada círculo. No se insertan filas directo: solo con `join_circle(código)`. |
+| `circle_surveys` | Encuestas sumadas al círculo. Solo encuestas **propias y no borrador**. Si alguien sale del círculo, sus encuestas también salen (clave foránea en cascada). |
+| `circle_preview(código)` | Nombre y número de miembros y encuestas, para la página de invitación. Funciona sin sesión. |
+| `join_circle(código)` | Unirse. Exige una cuenta real (perfil); una sesión anónima no basta. |
+| `circle_progress(círculo)` | Por miembro: cuántas encuestas ajenas del círculo respondió y cuántas hay. Solo para miembros. |
+| `circle_survey_progress(círculo)` | Por encuesta: cuántos miembros (sin contar a quien la sumó) ya la respondieron. Solo para miembros. |
+
+**Privacidad.**
+
+- **Solo conteos:** el balance sale de `participations`, que ya no tiene vínculo con las respuestas. Las funciones devuelven conteos, nunca *cuáles* encuestas respondió cada quien.
+- **Ni siquiera los miembros** pueden leer `participations` ajenas.
+- **Límite:** en un círculo de 2 o 3 personas, un conteo puede revelar quién respondió. Aun así, *qué* respondió sigue siendo anónimo.
+
+**Detalle de RLS:** la política de lectura de `circles` incluye `owner_id = auth.uid()`. Al crear un círculo (`insert … returning`), el trigger todavía no agregó a quien lo creó como miembro, y sin esa condición Postgres rechaza la fila.
+
 ## Quién puede hacer qué (RLS)
 
 | | Visitante (`anon`) | Sesión anónima | Cuenta real | Autor de la encuesta | Servidor (`service_role`) |
@@ -161,6 +211,9 @@ erDiagram
 | Enviar respuestas | — | — | — | — | ✓ vía `submit_response` |
 | Ver respuestas | — | — | — | solo de sus encuestas | ✓ |
 | Ver puntos / participaciones | — | los suyos | los suyos | los suyos | ✓ |
+| Ver la invitación a un círculo (`circle_preview`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Unirse a un círculo / ver su balance | — | — | ✓ (balance solo si es miembro) | ✓ | ✓ |
+| Sumar encuestas a un círculo | — | — | ✓ (propias y publicadas, si es miembro) | ✓ | ✓ |
 
 ## Cómo se envía una respuesta
 
@@ -183,7 +236,7 @@ La evaluación de calidad se hace en el **servidor**. Si se hiciera en el navega
 npm run db:check
 ```
 
-Levanta PostgreSQL en memoria (PGlite) con una imitación mínima de Supabase (`scripts/db/supabase-stub.sql`), aplica la migración y el seed, y verifica 42 reglas: permisos de cada rol, ciclo de vida, validaciones, anonimato, puntos y contadores.
+Levanta PostgreSQL en memoria (PGlite) con una imitación mínima de Supabase (`scripts/db/supabase-stub.sql`), aplica la migración y el seed, y verifica 59 reglas: permisos de cada rol, ciclo de vida, validaciones, anonimato, puntos, contadores y círculos.
 
 Con Supabase real:
 
@@ -207,3 +260,5 @@ En el panel de Supabase hay que activar **Anonymous sign-ins** (Authentication �
 3. **Ruta de servidor para enviar respuestas,** usando `assessResponse` y `submit_response`.
 4. **Generar los tipos de TypeScript:** `npx supabase gen types typescript`.
 5. **Agregar RPC de resultados y exportación a CSV** (`answers` + `questions` + `scales`).
+6. **Círculos:** `CircleScreen` usa `circle_preview`, `join_circle`, `circle_progress` y `circle_survey_progress` en vez de `src/lib/circles.ts`.
+7. **Vista previa del link (Open Graph)** para `/e/[id]` y `/c/[code]`, con título y número de preguntas, para que se vea bien en WhatsApp.

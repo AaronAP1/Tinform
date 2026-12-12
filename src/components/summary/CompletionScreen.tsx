@@ -36,7 +36,9 @@ interface CompletionScreenProps {
   user: User | null;
   isOwner: boolean;
   insight: CommunityInsight | null;
-  nextSurvey: { survey: SurveyRecord; responses: number } | null;
+  nextSurvey: { survey: SurveyRecord; responses: number; href: string } | null;
+  /** Si se llegó desde un círculo de intercambio. */
+  circle?: { code: string; name: string; pending: number } | null;
   onShare: () => void;
 }
 
@@ -54,6 +56,7 @@ export function CompletionScreen({
   isOwner,
   insight,
   nextSurvey,
+  circle = null,
   onShare,
 }: CompletionScreenProps) {
   const summary = summarizeAnswers(history);
@@ -154,12 +157,36 @@ export function CompletionScreen({
           )}
         </motion.section>
 
+        {/* Círculo de intercambio */}
+        {circle && (
+          <motion.section variants={item}>
+            <Card className="flex items-center gap-3">
+              <span className="text-3xl" aria-hidden>
+                🔁
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{circle.name}</p>
+                <p className="text-sm text-ink-muted">
+                  {circle.pending > 0
+                    ? `Te ${circle.pending === 1 ? "falta 1 encuesta" : `faltan ${circle.pending} encuestas`} del círculo.`
+                    : "¡Estás al día con el círculo! 🙌"}
+                </p>
+              </div>
+              <Link href={`/c/${circle.code}`} className={buttonClass("secondary", "sm", "shrink-0")}>
+                Volver
+              </Link>
+            </Card>
+          </motion.section>
+        )}
+
         {/* 4 · Seguir respondiendo */}
         {nextSurvey && (
           <motion.section variants={item}>
-            <p className="mb-2 px-1 text-sm font-bold">Sigue ayudando · necesita respuestas</p>
+            <p className="mb-2 px-1 text-sm font-bold">
+              {circle ? "Siguiente del círculo" : "Sigue ayudando · necesita respuestas"}
+            </p>
             <Link
-              href={`/e/${nextSurvey.survey.id}`}
+              href={nextSurvey.href}
               className="flex items-center gap-3 rounded-3xl bg-surface p-4 shadow-xl shadow-black/5 ring-1 ring-line transition hover:ring-brand/40"
             >
               <Sticker emoji={CATEGORY_EMOJI[nextSurvey.survey.category]} size="sm" />
